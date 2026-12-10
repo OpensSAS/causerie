@@ -1,0 +1,9 @@
+/app/dist/
+/server/.env
+/server/data-test/
+/server/data/
+/server/data-import-test/
+/server/target/
+node_modules/
+/build/
+/server/comptes-de-test.md

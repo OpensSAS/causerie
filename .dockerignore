@@ -1,0 +1,8 @@
+**/node_modules
+**/target
+app/dist
+app/src-tauri/gen
+server/.env
+server/data
+server/data-test
+.git

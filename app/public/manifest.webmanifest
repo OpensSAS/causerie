@@ -1,0 +1,9 @@
+{
+  "name": "Causerie",
+  "short_name": "Causerie",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#1d2b36",
+  "theme_color": "#1d2b36",
+  "icons": [{ "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}
