@@ -205,6 +205,9 @@ pub async fn edit(State(state): State<AppState>, user: AuthUser, Path(id): Path<
     }
     super::roles::require(&user, "edit-own-messages")?;
     let text = input.body.trim().to_string();
+    if mentions_everyone(&text) && !mentions_everyone(&msg.body) {
+        super::roles::require(&user, "mention-all")?;
+    }
     if text.chars().count() > MAX_BODY_CHARS {
         fail!(bad_request, "Message trop long");
     }

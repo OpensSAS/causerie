@@ -170,6 +170,9 @@ pub async fn create(State(state): State<AppState>, user: AuthUser, body: Bytes) 
         fail!(bad_request, "10 fichiers au plus");
     }
     let text = check_body(&input.body, !input.attachment_ids.is_empty())?;
+    if super::messages::mentions_everyone(&text) {
+        super::roles::require(&user, "mention-all")?;
+    }
     check_time(input.send_at)?;
     if let Some(pid) = input.parent_id {
         if get_message(&state, pid).await?.filter(|m| m.room_id == input.room_id).is_none() {
@@ -232,6 +235,9 @@ pub async fn update(State(state): State<AppState>, user: AuthUser, Path(id): Pat
     if let Some(b) = &input.body {
         let has_files = !files_of(&state, &[row.id]).await?.is_empty();
         let text = check_body(b, has_files)?;
+        if super::messages::mentions_everyone(&text) {
+            super::roles::require(&user, "mention-all")?;
+        }
         sqlx::query("UPDATE scheduled_messages SET body = ? WHERE id = ?").bind(text).bind(id).execute(&state.db).await?;
     }
     if let Some(at) = input.send_at {

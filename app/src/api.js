@@ -28,6 +28,8 @@ export function serverUrl() {
 export function setServerUrl(url) {
   let clean = url.trim().replace(/\/+$/, '');
   if (clean && !/^https?:\/\//i.test(clean)) clean = `https://${clean}`;
+  // Autre serveur : le jeton de l'ancien ne doit jamais lui être envoyé.
+  if (clean !== (localStorage.getItem(SERVER_KEY) || '')) localStorage.removeItem(TOKEN_KEY);
   localStorage.setItem(SERVER_KEY, clean);
   return clean;
 }

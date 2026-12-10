@@ -16,6 +16,7 @@ use crate::{
     auth::{clear_cookie, create_session, hash_password, is_legacy_hash, session_cookie, verify_password, AdminUser, AuthUser, DUMMY_HASH},
     error::{AppError, AppResult},
     fail,
+    limits::{too_many, ClientIp, HOUR, MINUTE},
     model::{get_user, public_user, UserRow, USER_COLS},
     state::{now_ms, AppState},
 };
@@ -163,22 +164,44 @@ async fn session_response(state: &AppState, user: &UserRow, app_client: bool, st
     Ok((status, AppendHeaders([(SET_COOKIE, session_cookie(state, &token))]), Json(json!({ "user": user_json }))).into_response())
 }
 
-pub async fn register(State(state): State<AppState>, body: Bytes) -> AppResult<Response> {
+pub async fn register(State(state): State<AppState>, ClientIp(ip): ClientIp, body: Bytes) -> AppResult<Response> {
     let input: NewUser = parse(&body)?;
     let users = user_count(&state).await?;
     if users > 0 && !state.config.open_registration {
         fail!(forbidden, "Les inscriptions sont fermées");
     }
+    state.limits.take(&format!("register:ip:{ip}"), 10, HOUR)?;
     validate_new_user(&input)?;
     let hash = hash_password(input.password.clone()).await?;
-    let role = if users == 0 { "admin" } else { "user" };
-    let mut tx = state.db.begin().await?;
-    let id = create_user(&mut tx, &input, role, hash).await?;
-    tx.commit().await?;
+    // Premier compte = administrateur. Un verrou de la base garantit qu'il n'y en a qu'un,
+    // même si deux inscriptions arrivent en même temps sur un serveur neuf.
+    let mut conn = state.db.acquire().await?;
+    let locked: Option<i64> = sqlx::query_scalar("SELECT GET_LOCK('causerie-premier-compte', 10)").fetch_one(&mut *conn).await?;
+    if locked != Some(1) {
+        fail!(conflict, "Inscription en cours : réessayez");
+    }
+    let created = register_locked(&state, &mut conn, &input, hash).await;
+    let _ = sqlx::query("DO RELEASE_LOCK('causerie-premier-compte')").execute(&mut *conn).await;
+    drop(conn);
+    let id = created?;
 
     let user = get_user(&state, id).await?.ok_or_else(|| AppError::internal("compte introuvable"))?;
     state.hub.broadcast(&json!({ "type": "user.updated", "user": public_user(&state, &user).await })).await;
     session_response(&state, &user, input.client.as_deref() == Some("app"), StatusCode::CREATED).await
+}
+
+/// Création du compte sous verrou : le rôle dépend du nombre de comptes à cet instant précis.
+async fn register_locked(state: &AppState, conn: &mut MySqlConnection, input: &NewUser, hash: String) -> AppResult<i64> {
+    use sqlx::Connection;
+    let mut tx = conn.begin().await?;
+    let before: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users").fetch_one(&mut *tx).await?;
+    if before > 0 && !state.config.open_registration {
+        fail!(forbidden, "Les inscriptions sont fermées");
+    }
+    let role = if before == 0 { "admin" } else { "user" };
+    let id = create_user(&mut tx, input, role, hash).await?;
+    tx.commit().await?;
+    Ok(id)
 }
 
 #[derive(Deserialize)]
@@ -194,8 +217,14 @@ pub struct Login {
     code: Option<String>,
 }
 
-pub async fn login(State(state): State<AppState>, body: Bytes) -> AppResult<Response> {
+pub async fn login(State(state): State<AppState>, ClientIp(ip): ClientIp, body: Bytes) -> AppResult<Response> {
     let input: Login = parse(&body)?;
+    // Freins contre la recherche de mot de passe : 10 échecs par compte et 30 par adresse en 15 minutes.
+    let ip_key = format!("login:ip:{ip}");
+    let user_key = format!("login:user:{}", input.username.trim().to_lowercase());
+    if state.limits.blocked(&ip_key, 30, 15 * MINUTE) || state.limits.blocked(&user_key, 10, 15 * MINUTE) {
+        return Err(too_many());
+    }
     let row: Option<(i64, String)> = sqlx::query_as("SELECT id, password_hash FROM users WHERE username = ?")
         .bind(input.username.trim())
         .fetch_optional(&state.db)
@@ -215,8 +244,10 @@ pub async fn login(State(state): State<AppState>, body: Bytes) -> AppResult<Resp
     };
     let Some(user) = user else {
         if let Some((id, _)) = &row_id {
-            super::audit::log(&state, *id, "auth.login_failed", "", json!({})).await;
+            super::audit::log(&state, *id, "auth.login_failed", "", json!({ "ip": ip })).await;
         }
+        state.limits.hit(&ip_key, 15 * MINUTE);
+        state.limits.hit(&user_key, 15 * MINUTE);
         fail!(unauthorized, "Identifiant ou mot de passe incorrect")
     };
     if user.disabled {
@@ -229,7 +260,8 @@ pub async fn login(State(state): State<AppState>, body: Bytes) -> AppResult<Resp
     if !super::twofactor::check_login(&state, user.id, input.code.as_deref()).await? {
         return Ok(Json(json!({ "twoFactor": true })).into_response());
     }
-    super::audit::log(&state, user.id, "auth.login", "", json!({})).await;
+    state.limits.clear(&user_key);
+    super::audit::log(&state, user.id, "auth.login", "", json!({ "ip": ip })).await;
     session_response(&state, &user, input.client.as_deref() == Some("app"), StatusCode::OK).await
 }
 
@@ -410,12 +442,9 @@ pub async fn update_me(State(state): State<AppState>, user: AuthUser, body: Byte
         check_password(&new_password)?;
         let hash = hash_password(new_password).await?;
         sqlx::query("UPDATE users SET password_hash = ? WHERE id = ?").bind(hash).bind(user.id).execute(&state.db).await?;
-        // Les autres sessions sont déconnectées.
-        sqlx::query("DELETE FROM sessions WHERE user_id = ? AND token <> ?")
-            .bind(user.id)
-            .bind(&user.token)
-            .execute(&state.db)
-            .await?;
+        // Les autres sessions, leurs connexions ouvertes et les assistants IA autorisés sont retirés.
+        crate::auth::revoke_access(&state, user.id, Some(&user.token)).await?;
+        super::audit::log(&state, user.id, "auth.password_changed", "", json!({})).await;
     }
     let me = me_json(&state, user.id).await?;
     state.hub.broadcast(&json!({ "type": "user.updated", "user": me })).await;
@@ -665,9 +694,8 @@ pub async fn admin_update(
         kick = true;
     }
     if kick {
-        sqlx::query("DELETE FROM sessions WHERE user_id = ?").bind(id).execute(&state.db).await?;
+        crate::auth::revoke_access(&state, id, None).await?;
         sqlx::query("DELETE FROM push_devices WHERE user_id = ?").bind(id).execute(&state.db).await?;
-        state.hub.disconnect_user(id).await;
     }
     let user = get_user(&state, id).await?.ok_or_else(|| AppError::internal("compte introuvable"))?;
     state.hub.broadcast(&json!({ "type": "user.updated", "user": public_user(&state, &user).await })).await;

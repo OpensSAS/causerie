@@ -105,9 +105,9 @@ Ouvrez l'adresse du serveur : le premier compte créé devient administrateur, e
 | `PORT` | `3000` | Port HTTP |
 | `DATA_DIR` | `./data` | Fichiers joints et clé de signature des liens |
 | `WEB_DIR` | `../app/dist` | Interface web compilée |
-| `REGISTRATION` | `open` | `closed` : seuls les administrateurs créent les comptes |
+| `REGISTRATION` | `closed` | `open` : tout visiteur peut créer un compte. Fermé par défaut : les comptes viennent des administrateurs, des invitations ou du SSO. Le tout premier compte (l'administrateur) se crée toujours librement |
 | `MAX_UPLOAD_MB` | `50` | Taille maximale d'un fichier joint |
-| `SECURE_COOKIES` | `false` | `true` derrière HTTPS |
+| `SECURE_COOKIES` | automatique | Cookie réservé au HTTPS. Activé tout seul quand `PUBLIC_URL` commence par `https://` ; `true` ou `false` pour forcer |
 | `SESSION_DAYS` | `30` | Durée d'une session inactive |
 | `ALLOWED_ORIGINS` | (vide) | Autres origines autorisées à appeler l'API, séparées par des virgules |
 | `LINK_PREVIEWS` | `true` | Aperçus de liens. Le serveur lit la page partagée (le site voit l'IP du serveur, jamais celle des utilisateurs). Les adresses internes et privées sont refusées. `false` pour couper |
@@ -119,7 +119,7 @@ Ouvrez l'adresse du serveur : le premier compte créé devient administrateur, e
 | `OIDC_ALLOWED_DOMAINS` | (vide : tous) | Domaines email acceptés, ex. `exemple.fr,exemple.org` |
 | `OIDC_AUTO_CREATE` | `true` | Crée le compte à la première connexion. `false` : seuls les comptes existants (reliés par leur email) |
 | `OIDC_TRUST_EMAIL` | `false` | `true` pour accepter l'email sans la mention « vérifié » (Microsoft Entra ne l'envoie pas). Seulement pour un fournisseur de confiance |
-| `PUBLIC_URL` | (vide) | Adresse publique du site, utilisée dans les liens des emails, ex. `https://chat.exemple.fr` |
+| `PUBLIC_URL` | (vide) | Adresse publique du site, utilisée dans les liens des emails, ex. `https://chat.exemple.fr`. Obligatoire pour envoyer des emails si l'adresse du site n'est pas réglée dans Administration › Emails |
 | `MAIL_PROVIDER` | (vide : réglage dans l'administration) | `smtp`, `graph` (Microsoft 365) ou `gmail`. Défini, il remplace le réglage de l'écran Administration › Emails |
 | `MAIL_FROM`, `MAIL_FROM_NAME` | — | Adresse et nom de l'expéditeur |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURITY`, `SMTP_USERNAME`, `SMTP_PASSWORD` | port `587`, `starttls` | SMTP. `SMTP_SECURITY` : `starttls`, `tls` (port 465) ou `none` |

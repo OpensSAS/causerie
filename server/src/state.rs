@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use sqlx::MySqlPool;
 
-use crate::{config::Config, realtime::Hub};
+use crate::{config::Config, limits::Limits, realtime::Hub};
 
 #[derive(Clone)]
 pub struct AppState {
@@ -11,6 +11,8 @@ pub struct AppState {
     pub hub: Arc<Hub>,
     /// Clé de signature des liens de fichiers.
     pub file_key: Arc<Vec<u8>>,
+    /// Limites de débit (tentatives de connexion…).
+    pub limits: Arc<Limits>,
 }
 
 pub fn now_ms() -> i64 {

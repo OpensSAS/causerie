@@ -77,9 +77,14 @@ impl Config {
                 .expect("DATABASE_URL manquant (ex. mysql://causerie:motdepasse@localhost:3306/causerie)"),
             port: var("PORT", "3000").parse().expect("PORT invalide"),
             data_dir: PathBuf::from(var("DATA_DIR", "./data")),
-            open_registration: var("REGISTRATION", "open") == "open",
+            open_registration: var("REGISTRATION", "closed") == "open",
             max_upload_bytes: var("MAX_UPLOAD_MB", "50").parse::<u64>().expect("MAX_UPLOAD_MB invalide") * 1024 * 1024,
-            secure_cookies: var("SECURE_COOKIES", "false") == "true",
+            // Sans réglage explicite : cookie « Secure » dès que l'adresse publique est en https.
+            secure_cookies: match env::var("SECURE_COOKIES").ok().as_deref() {
+                Some("true") => true,
+                Some("false") => false,
+                _ => env::var("PUBLIC_URL").is_ok_and(|u| u.trim().starts_with("https://")),
+            },
             web_dir: PathBuf::from(var("WEB_DIR", "../app/dist")),
             session_days: var("SESSION_DAYS", "30").parse().expect("SESSION_DAYS invalide"),
             allowed_origins: allowed,

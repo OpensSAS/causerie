@@ -373,7 +373,23 @@ pub struct PreviewQuery {
 }
 
 /// GET /api/previews?url=… : aperçu d'une page (null s'il n'y en a pas).
-pub async fn get(State(state): State<AppState>, _user: AuthUser, Query(q): Query<PreviewQuery>) -> AppResult<Json<Value>> {
+/// Ménage horaire : aperçus et images de plus de 30 jours (ils seront redemandés au besoin).
+pub async fn clean_old(state: &AppState) -> AppResult<()> {
+    let limit = Duration::from_secs(30 * 86_400);
+    sqlx::query("DELETE FROM link_previews WHERE fetched_at < ?").bind(now_ms() - limit.as_millis() as i64).execute(&state.db).await?;
+    let Ok(mut dir) = tokio::fs::read_dir(state.config.data_dir.join("previews")).await else { return Ok(()) };
+    while let Ok(Some(entry)) = dir.next_entry().await {
+        let old = entry.metadata().await.ok().and_then(|m| m.modified().ok()).and_then(|t| t.elapsed().ok()).is_some_and(|age| age > limit);
+        if old {
+            let _ = tokio::fs::remove_file(entry.path()).await;
+        }
+    }
+    Ok(())
+}
+
+pub async fn get(State(state): State<AppState>, user: AuthUser, Query(q): Query<PreviewQuery>) -> AppResult<Json<Value>> {
+    // Chaque demande peut faire sortir le serveur sur Internet : 600 par heure et par personne.
+    state.limits.take(&format!("preview:user:{}", user.id), 600, crate::limits::HOUR)?;
     if !state.config.link_previews {
         return Ok(Json(json!({ "preview": null, "disabled": true })));
     }

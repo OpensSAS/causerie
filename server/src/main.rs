@@ -2,6 +2,7 @@ mod auth;
 mod bson;
 mod config;
 mod error;
+mod limits;
 mod mail;
 mod model;
 mod push;
@@ -53,6 +54,7 @@ async fn main() {
         file_key: Arc::new(load_or_create_key(&config)),
         config: Arc::new(config),
         hub: Arc::new(Hub::default()),
+        limits: Arc::new(limits::Limits::default()),
     };
 
     if let Err(e) = routes::roles::load(&state).await {
@@ -67,6 +69,9 @@ async fn main() {
             tick.tick().await;
             if let Err(e) = routes::files::clean_orphans(&cleaner).await {
                 tracing::warn!("nettoyage des fichiers : {}", e.message);
+            }
+            if let Err(e) = routes::previews::clean_old(&cleaner).await {
+                tracing::warn!("nettoyage des aperçus : {}", e.message);
             }
             if let Err(e) = routes::retention::purge(&cleaner).await {
                 tracing::warn!("rétention : {}", e.message);
@@ -99,7 +104,7 @@ async fn main() {
     let addr = SocketAddr::from(([0, 0, 0, 0], state.config.port));
     let listener = tokio::net::TcpListener::bind(addr).await.expect("port déjà utilisé ?");
     tracing::info!("Causerie démarré sur http://localhost:{} (données : {})", state.config.port, state.config.data_dir.display());
-    axum::serve(listener, app).with_graceful_shutdown(shutdown()).await.expect("serveur arrêté");
+    axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>()).with_graceful_shutdown(shutdown()).await.expect("serveur arrêté");
 }
 
 fn app(state: AppState) -> Router {
@@ -117,6 +122,9 @@ fn app(state: AppState) -> Router {
         tracing::warn!("interface web introuvable dans {} (compiler app/ avec « npm run build »)", web_dir.display());
     }
 
+    // HSTS : le navigateur n'utilisera plus que HTTPS pour ce site (seulement quand le site est en HTTPS).
+    let hsts = state.config.secure_cookies.then(|| HeaderValue::from_static("max-age=31536000"));
+
     Router::new()
         .route("/healthz", get(|| async { Json(json!({ "ok": true })) }))
         .route("/ws", get(realtime::ws_handler))
@@ -126,8 +134,17 @@ fn app(state: AppState) -> Router {
         .layer(SetResponseHeaderLayer::if_not_present(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff")))
         .layer(SetResponseHeaderLayer::if_not_present(header::REFERRER_POLICY, HeaderValue::from_static("same-origin")))
         .layer(SetResponseHeaderLayer::if_not_present(HeaderName::from_static("x-frame-options"), HeaderValue::from_static("DENY")))
+        .layer(SetResponseHeaderLayer::if_not_present(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static(CSP)))
+        .layer(SetResponseHeaderLayer::if_not_present(header::STRICT_TRANSPORT_SECURITY, hsts))
         .with_state(state)
 }
+
+/// Politique de sécurité du contenu : le navigateur n'exécute que les scripts servis par Causerie,
+/// donc un texte malveillant glissé dans un message ne peut pas devenir du code.
+/// (Les fichiers joints ont leur propre politique, plus stricte encore.)
+const CSP: &str = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; \
+img-src 'self' data: blob: https:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self' ws: wss:; \
+frame-src https://www.youtube-nocookie.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
 
 /// Points d'entrée des assistants IA (MCP et OAuth), appelés hors du navigateur de Causerie,
 /// avec un jeton Bearer et jamais de cookie : ouverts à toutes les origines.

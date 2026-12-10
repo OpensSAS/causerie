@@ -36,10 +36,14 @@ fn site(cfg: &MailConfig, state: &AppState, headers: Option<&HeaderMap>) -> AppR
     if let Some(s) = &cfg.site_url {
         return Ok(s.clone());
     }
-    match headers {
-        Some(h) => super::sso::base_url(state, h),
-        None => Err(AppError::bad_request("Adresse du site inconnue (réglez-la dans Administration › Emails)")),
-    }
+    // Jamais l'hôte de la requête : n'importe qui peut l'écrire, et le lien (réinitialisation
+    // du mot de passe…) partirait alors vers un autre site.
+    let _ = headers;
+    state
+        .config
+        .public_url
+        .clone()
+        .ok_or_else(|| AppError::bad_request("Adresse du site inconnue (réglez-la dans Administration › Emails, ou PUBLIC_URL)"))
 }
 
 const FOOTER: &str = "Email envoyé automatiquement par Causerie.";
@@ -300,6 +304,9 @@ pub async fn admin_test(State(state): State<AppState>, AdminUser(admin): AdminUs
 pub struct EmailInput {
     #[serde(default)]
     email: String,
+    /// Mot de passe actuel : changer d'adresse ouvre la voie à « mot de passe oublié ».
+    #[serde(default)]
+    password: String,
 }
 
 /// PUT /api/me/email : chacun change son adresse ; elle reste « non vérifiée » jusqu'au clic sur le lien.
@@ -320,6 +327,12 @@ pub async fn set_own(State(state): State<AppState>, user: AuthUser, headers: Hea
     if current == email {
         return Ok(Json(json!({ "sent": false })));
     }
+    // Une session volée ne doit pas suffire à détourner le compte. (Comptes SSO « ! » : pas de mot de passe.)
+    let hash: String = sqlx::query_scalar("SELECT password_hash FROM users WHERE id = ?").bind(user.id).fetch_one(&state.db).await?;
+    if !hash.starts_with('!') && !crate::auth::verify_password(input.password.clone(), hash).await {
+        fail!(forbidden, "Mot de passe incorrect");
+    }
+    super::audit::log(&state, user.id, "auth.email_changed", "", json!({})).await;
     sqlx::query("UPDATE users SET email = ?, email_verified = FALSE WHERE id = ?").bind(&email).bind(user.id).execute(&state.db).await?;
     sqlx::query("DELETE FROM email_tokens WHERE user_id = ?").bind(user.id).execute(&state.db).await?;
     let sent = email.is_some() && mail::current(&state).await?.is_some();
@@ -375,8 +388,14 @@ pub struct Forgot {
 }
 
 /// POST /api/auth/password/forgot : répond toujours la même chose, que le compte existe ou non.
-pub async fn forgot(State(state): State<AppState>, headers: HeaderMap, body: Bytes) -> AppResult<Json<Value>> {
+pub async fn forgot(
+    State(state): State<AppState>,
+    crate::limits::ClientIp(ip): crate::limits::ClientIp,
+    headers: HeaderMap,
+    body: Bytes,
+) -> AppResult<Json<Value>> {
     let input: Forgot = parse(&body)?;
+    state.limits.take(&format!("forgot:ip:{ip}"), 10, crate::limits::HOUR)?;
     let cfg = required(&state).await?;
     let login = input.login.trim().to_lowercase();
     if login.is_empty() {
@@ -436,8 +455,8 @@ pub async fn reset(State(state): State<AppState>, body: Bytes) -> AppResult<Json
     let (user_id, _) = redeem(&state, &input.token, "reset").await?;
     let hash = hash_password(input.password).await?;
     sqlx::query("UPDATE users SET password_hash = ? WHERE id = ?").bind(hash).bind(user_id).execute(&state.db).await?;
-    sqlx::query("DELETE FROM sessions WHERE user_id = ?").bind(user_id).execute(&state.db).await?;
-    state.hub.disconnect_user(user_id).await;
+    crate::auth::revoke_access(&state, user_id, None).await?;
+    super::audit::log(&state, user_id, "auth.password_reset", "", json!({})).await;
     Ok(ok())
 }
 

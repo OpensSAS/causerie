@@ -104,6 +104,15 @@ impl Hub {
         }
     }
 
+    /// Ferme les connexions d'une personne, sauf celles de la session `keep`.
+    pub async fn disconnect_user_except(&self, user_id: i64, keep: Option<&str>) {
+        if let Some(set) = self.conns.read().await.get(&user_id) {
+            for c in set.values().filter(|c| keep != Some(c.token.as_str())) {
+                let _ = c.tx.send(close_frame());
+            }
+        }
+    }
+
     /// Ferme les connexions ouvertes avec une session (déconnexion).
     pub async fn disconnect_session(&self, token: &str) {
         for set in self.conns.read().await.values() {
@@ -212,10 +221,19 @@ async fn run(mut socket: WebSocket, state: AppState, cookie_user: Option<AuthUse
     }
 
     // Écriture : messages du hub + ping régulier pour détecter les connexions mortes.
+    let (check_state, check_user) = (state.clone(), user.clone());
     let writer = tokio::spawn(async move {
         let mut ping = tokio::time::interval(Duration::from_secs(30));
+        // Chaque minute : la session vaut-elle toujours (invité expiré, compte désactivé, session retirée) ?
+        let mut check = tokio::time::interval(Duration::from_secs(60));
         loop {
             tokio::select! {
+                _ = check.tick() => {
+                    if !crate::auth::still_valid(&check_state, &check_user).await {
+                        let _ = sink.send(close_frame()).await;
+                        break;
+                    }
+                }
                 msg = rx.recv() => {
                     let Some(msg) = msg else { break };
                     let closing = matches!(msg, Message::Close(_));

@@ -40,7 +40,12 @@ impl AuthUser {
     }
 }
 
+/// Le hachage des mots de passe est volontairement coûteux : au plus 4 à la fois,
+/// pour qu'une rafale de connexions ne sature pas le processeur.
+static HASHING: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
+
 pub async fn hash_password(password: String) -> AppResult<String> {
+    let _permit = HASHING.acquire().await;
     tokio::task::spawn_blocking(move || {
         let salt = SaltString::generate(&mut OsRng);
         Argon2::default()
@@ -58,6 +63,7 @@ pub fn is_legacy_hash(hash: &str) -> bool {
 }
 
 pub async fn verify_password(password: String, hash: String) -> bool {
+    let _permit = HASHING.acquire().await;
     tokio::task::spawn_blocking(move || {
         if is_legacy_hash(&hash) {
             use sha2::{Digest, Sha256};
@@ -85,11 +91,17 @@ pub fn new_token() -> String {
     URL_SAFE_NO_PAD.encode(bytes)
 }
 
+/// Les sessions sont gardées en base sous forme d'empreinte (SHA-256) : lire la base
+/// ou une sauvegarde ne donne pas de jeton utilisable.
+pub fn session_key(token: &str) -> String {
+    sha256_hex(token)
+}
+
 pub async fn create_session(state: &AppState, user_id: i64) -> AppResult<String> {
     let token = new_token();
     let now = now_ms();
     sqlx::query("INSERT INTO sessions (token, user_id, created_at, last_seen) VALUES (?, ?, ?, ?)")
-        .bind(&token)
+        .bind(session_key(&token))
         .bind(user_id)
         .bind(now)
         .bind(now)
@@ -172,6 +184,9 @@ pub async fn user_from_token(state: &AppState, token: &str) -> AppResult<Option<
     if token.len() > 64 {
         return Ok(None);
     }
+    // À partir d'ici, « token » est l'empreinte gardée en base (jamais le jeton lui-même).
+    let key = session_key(token);
+    let token = key.as_str();
     let row: Option<SessionRow> = sqlx::query_as(
         "SELECT s.last_seen, u.id, u.username, u.display_name, u.role, u.disabled, u.expires_at
          FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token = ?",
@@ -217,6 +232,38 @@ impl FromRequestParts<AppState> for AuthUser {
             .await?
             .ok_or_else(|| AppError::unauthorized("Non connecté"))
     }
+}
+
+/// La session (ou le jeton de bot) d'une connexion temps réel ouverte vaut-elle toujours ?
+/// En cas d'erreur de base passagère, on ne coupe pas.
+pub async fn still_valid(state: &AppState, user: &AuthUser) -> bool {
+    let found: Result<i64, _> = if user.token.starts_with(BOT_TOKEN_PREFIX) {
+        sqlx::query_scalar("SELECT COUNT(*) FROM bot_tokens t JOIN users u ON u.id = t.user_id WHERE t.token_hash = ? AND NOT u.disabled")
+            .bind(sha256_hex(&user.token))
+            .fetch_one(&state.db)
+            .await
+    } else {
+        sqlx::query_scalar(
+            "SELECT COUNT(*) FROM sessions s JOIN users u ON u.id = s.user_id
+             WHERE s.token = ? AND NOT u.disabled AND (u.expires_at IS NULL OR u.expires_at > ?)",
+        )
+        .bind(&user.token)
+        .bind(now_ms())
+        .fetch_one(&state.db)
+        .await
+    };
+    found.map(|n| n > 0).unwrap_or(true)
+}
+
+/// Événement de sécurité (mot de passe changé, compte désactivé…) : tout ce qui donne accès
+/// au compte est retiré. `keep` : la session en cours, quand la personne agit elle-même.
+pub async fn revoke_access(state: &AppState, user_id: i64, keep: Option<&str>) -> AppResult<()> {
+    sqlx::query("DELETE FROM sessions WHERE user_id = ? AND token <> ?").bind(user_id).bind(keep.unwrap_or("")).execute(&state.db).await?;
+    // Assistants IA (MCP) : ils devront être autorisés de nouveau.
+    sqlx::query("DELETE FROM oauth_tokens WHERE user_id = ?").bind(user_id).execute(&state.db).await?;
+    sqlx::query("DELETE FROM oauth_codes WHERE user_id = ?").bind(user_id).execute(&state.db).await?;
+    state.hub.disconnect_user_except(user_id, keep).await;
+    Ok(())
 }
 
 /// Administrateur authentifié.

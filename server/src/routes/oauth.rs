@@ -108,7 +108,10 @@ pub struct Registration {
 }
 
 /// POST /oauth/register
-pub async fn register(State(state): State<AppState>, body: Bytes) -> Response {
+pub async fn register(State(state): State<AppState>, crate::limits::ClientIp(ip): crate::limits::ClientIp, body: Bytes) -> Response {
+    if state.limits.take(&format!("oauthreg:ip:{ip}"), 20, crate::limits::HOUR).is_err() {
+        return oauth_error(StatusCode::TOO_MANY_REQUESTS, "slow_down", "Trop d'enregistrements : réessayez plus tard");
+    }
     let Ok(input) = serde_json::from_slice::<Registration>(&body) else {
         return oauth_error(StatusCode::BAD_REQUEST, "invalid_client_metadata", "JSON invalide");
     };

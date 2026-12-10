@@ -203,7 +203,20 @@ pub async fn start(State(state): State<AppState>, headers: HeaderMap, Query(q): 
             ("code_challenge_method", "S256"),
         ],
     );
-    Ok(Redirect::to(&url).into_response())
+    // Le retour n'est accepté que dans le navigateur qui a lancé la connexion (cookie court).
+    let secure = if state.config.secure_cookies { "; Secure" } else { "" };
+    let cookie = format!("{SSO_COOKIE}={state_token}; Path=/api/auth/sso; HttpOnly; SameSite=Lax; Max-Age=600{secure}");
+    Ok(([(header::SET_COOKIE, cookie)], Redirect::to(&url)).into_response())
+}
+
+const SSO_COOKIE: &str = "causerie_sso";
+
+fn sso_cookie(headers: &HeaderMap) -> Option<String> {
+    let raw = headers.get(header::COOKIE)?.to_str().ok()?;
+    raw.split(';').find_map(|part| {
+        let (k, v) = part.trim().split_once('=')?;
+        (k == SSO_COOKIE && !v.is_empty()).then(|| v.to_string())
+    })
 }
 
 #[derive(Deserialize)]
@@ -230,9 +243,14 @@ pub async fn callback(State(state): State<AppState>, headers: HeaderMap, Query(q
     if let Some(s) = &q.state {
         let _ = sqlx::query("DELETE FROM oidc_logins WHERE state = ?").bind(s).execute(&state.db).await;
     }
-    let Some((verifier, nonce, _client, return_to)) = login else {
+    let Some((verifier, nonce, client, return_to)) = login else {
         return back(&base, Err("Connexion expirée ou invalide : recommencez.".into()));
     };
+    // Navigateur : ce retour doit correspondre à la connexion lancée ici même. Sinon quelqu'un pourrait
+    // faire ouvrir à une autre personne un lien qui la connecte sur un compte qui n'est pas le sien.
+    if client != "app" && sso_cookie(&headers) != q.state {
+        return back(&base, Err("Connexion expirée ou invalide : recommencez.".into()));
+    }
     if let Some(err) = q.error {
         tracing::warn!("SSO refusé par le fournisseur : {err} {}", q.error_description.unwrap_or_default());
         return back(&return_to, Err("Connexion refusée par le fournisseur d'identité.".into()));
@@ -404,11 +422,16 @@ async fn find_or_create(state: &AppState, cfg: &OidcConfig, issuer: &str, claims
     // 2. Compte existant avec la même adresse email vérifiée.
     if user_id.is_none() {
         if let Some(e) = &email {
-            user_id = sqlx::query_scalar("SELECT id FROM users WHERE email = ? AND email_verified")
+            let found: Option<(i64, bool)> = sqlx::query_as("SELECT id, totp_secret IS NOT NULL FROM users WHERE email = ? AND email_verified")
                 .bind(e)
                 .fetch_optional(&state.db)
                 .await
                 .map_err(db_err)?;
+            // Un compte protégé par la double authentification n'est pas rattaché sur la seule foi de l'adresse.
+            if found.is_some_and(|(_, protected)| protected) {
+                return Err("Ce compte est protégé par la double authentification : connectez-vous avec votre mot de passe.".into());
+            }
+            user_id = found.map(|(id, _)| id);
         }
     }
     // 3. Nouveau compte.
@@ -479,6 +502,7 @@ pub async fn exchange(State(state): State<AppState>, body: Bytes) -> AppResult<R
     if user.disabled {
         fail!(forbidden, "Ce compte est désactivé");
     }
+    super::audit::log(&state, user.id, "auth.login_sso", "", json!({})).await;
     sso_session(&state, &user, input.client.as_deref() == Some("app")).await
 }
 

@@ -255,6 +255,10 @@ async fn schema_version(conn: &mut sqlx::MySqlConnection) -> AppResult<i64> {
         .await?)
 }
 
+/// Tables jamais sauvegardées ni restaurées : sessions et jetons temporaires.
+/// Après une restauration, chacun se reconnecte et les assistants IA sont autorisés de nouveau.
+const EPHEMERAL: [&str; 4] = ["sessions", "oauth_codes", "oauth_tokens", "email_tokens"];
+
 /// Tables de Causerie et leurs colonnes (hors suivi des migrations).
 async fn tables(conn: &mut sqlx::MySqlConnection) -> AppResult<Vec<(String, Vec<String>)>> {
     let rows: Vec<(String, String)> = sqlx::query_as(
@@ -309,7 +313,7 @@ async fn write_backup(state: &AppState, path: &FsPath) -> AppResult<String> {
     // Une seule transaction : toutes les tables sont lues au même instant (image cohérente).
     let mut tx = state.db.begin().await?;
     let version = schema_version(&mut tx).await?;
-    let list = tables(&mut tx).await?;
+    let list: Vec<_> = tables(&mut tx).await?.into_iter().filter(|(t, _)| !EPHEMERAL.contains(&t.as_str())).collect();
     let mut counts = Map::new();
     let mut total_rows = 0u64;
     for (table, cols) in &list {
@@ -422,8 +426,9 @@ pub async fn remove(State(state): State<AppState>, _admin: AdminUser, Path(name)
 }
 
 /// GET /api/admin/backups/{name}/link : lien de téléchargement (10 minutes).
-pub async fn link(State(state): State<AppState>, _admin: AdminUser, Path(name): Path<String>) -> AppResult<Json<Value>> {
+pub async fn link(State(state): State<AppState>, admin: AdminUser, Path(name): Path<String>) -> AppResult<Json<Value>> {
     let name = safe_name(&name, ".tar")?;
+    super::audit::log(&state, admin.0.id, "backup.download", &name, json!({})).await;
     if tokio::fs::metadata(backup_dir(&state).join(&name)).await.is_err() {
         fail!(not_found, "Archive introuvable");
     }
@@ -596,7 +601,7 @@ async fn restore_archive(state: &AppState, path: &FsPath) -> AppResult<String> {
             let mut lines = (&mut r).take(size).lines();
             let mut batch: Vec<Map<String, Value>> = Vec::with_capacity(BATCH);
             while let Some(line) = lines.next_line().await? {
-                if line.trim().is_empty() {
+                if line.trim().is_empty() || EPHEMERAL.contains(&table) {
                     continue;
                 }
                 let row: Map<String, Value> =
@@ -679,7 +684,7 @@ pub async fn restore(State(state): State<AppState>, _admin: AdminUser, Path(name
             tracing::error!("restauration : {e}");
             let _ = tokio::fs::remove_dir_all(state.config.data_dir.join("restauration-en-cours")).await;
         } else {
-            // Les sessions sont celles de l'archive : chacun se reconnecte.
+            // Les sessions ne sont pas restaurées : chacun se reconnecte.
             state.hub.broadcast(&json!({ "type": "server.restored" })).await;
         }
         finish(result);

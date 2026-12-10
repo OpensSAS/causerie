@@ -1,5 +1,5 @@
 <script setup>
-import { computed } from 'vue';
+import { computed, onBeforeUnmount, ref } from 'vue';
 import { state, setPanel, postBlockedReason, setFavorite, attempt, openRoom, joinRoom, openProfile, startCall, can } from '../store.js';
 import { roomIcon } from '../format.js';
 import Avatar from './Avatar.vue';
@@ -30,6 +30,30 @@ const lastOwnMessageId = computed(() => {
 });
 
 const togglePanel = (type, extra = {}) => setPanel(state.panel?.type === type ? null : { type, ...extra });
+
+// Menu « … » : actions moins fréquentes (discussions, fichiers, épinglés, paramètres).
+const more = ref(false);
+const closeMore = () => {
+  more.value = false;
+  document.removeEventListener('click', closeMore);
+  document.removeEventListener('keydown', onMoreKey);
+};
+const onMoreKey = (e) => e.key === 'Escape' && closeMore();
+function toggleMore() {
+  if (more.value) return closeMore();
+  more.value = true;
+  setTimeout(() => {
+    document.addEventListener('click', closeMore);
+    document.addEventListener('keydown', onMoreKey);
+  }, 0);
+}
+onBeforeUnmount(closeMore);
+function fromMenu(fn) {
+  closeMore();
+  fn();
+}
+const canDiscuss = computed(() => !room.value?.parentId && state.me.role !== 'guest' && can('create-discussion'));
+const moreActive = computed(() => ['discussions', 'files', 'pinned'].includes(state.panel?.type));
 const blocked = computed(() => postBlockedReason(room.value));
 /** Discussion : revenir au salon d'origine (le rejoindre s'il est public et pas encore rejoint). */
 async function openParent() {
@@ -70,7 +94,7 @@ async function openParent() {
         </div>
       </div>
       <div class="room-tools">
-        <button class="icon-btn" :class="{ on: room.favorite }" :title="room.favorite ? 'Retirer des favoris' : 'Ajouter aux favoris'"
+        <button class="icon-btn desktop-only" :class="{ on: room.favorite }" :title="room.favorite ? 'Retirer des favoris' : 'Ajouter aux favoris'"
           :aria-pressed="!!room.favorite" @click="attempt(() => setFavorite(room.id, !room.favorite))">
           <Icon name="star" :class="{ filled: room.favorite }" />
         </button>
@@ -78,27 +102,38 @@ async function openParent() {
           <Icon name="hash" /> <span class="count">Canaux</span>
         </button>
         <template v-if="state.calls.enabled && !blocked">
-          <button class="icon-btn" title="Lancer un appel audio" @click="attempt(() => startCall(room.id, 'audio'))"><Icon name="phone" /></button>
+          <button class="icon-btn desktop-only" title="Lancer un appel audio" @click="attempt(() => startCall(room.id, 'audio'))"><Icon name="phone" /></button>
           <button class="icon-btn" title="Lancer un appel vidéo" @click="attempt(() => startCall(room.id, 'video'))"><Icon name="video" /></button>
         </template>
-        <button v-if="!room.parentId && state.me.role !== 'guest' && can('create-discussion')" class="icon-btn" :class="{ active: state.panel?.type === 'discussions' }" title="Discussions" @click="togglePanel('discussions')">
-          <Icon name="discussion" />
-        </button>
         <button v-if="room.type !== 'dm' || isGroup || room.parentId" class="icon-btn" :class="{ active: state.panel?.type === 'members' }" title="Membres" @click="togglePanel('members')">
           <Icon name="users" /> <span class="count">{{ room.memberCount }}</span>
-        </button>
-        <button class="icon-btn" :class="{ active: state.panel?.type === 'files' }" title="Fichiers partagés" @click="togglePanel('files')">
-          <Icon name="file" />
-        </button>
-        <button class="icon-btn" :class="{ active: state.panel?.type === 'pinned' }" title="Messages épinglés" @click="togglePanel('pinned')">
-          <Icon name="pin" />
         </button>
         <button class="icon-btn" :class="{ active: state.panel?.type === 'search' }" title="Rechercher" @click="togglePanel('search', { roomId: room.id })">
           <Icon name="search" />
         </button>
-        <button v-if="room.type !== 'dm'" class="icon-btn" title="Paramètres du canal" @click="emit('modal', 'roomSettings')">
-          <Icon name="settings" />
-        </button>
+        <div class="more-wrap">
+          <button class="icon-btn" :class="{ active: more || moreActive }" title="Plus d'actions" aria-label="Plus d'actions"
+            aria-haspopup="menu" :aria-expanded="more" @click.stop="toggleMore">
+            <Icon name="more" />
+          </button>
+          <div v-if="more" class="popover room-more" role="menu" @click.stop>
+            <!-- Sur téléphone, l'en-tête n'a pas la place : favori et appel audio passent ici. -->
+            <button class="mobile-only" role="menuitem" @click="fromMenu(() => attempt(() => setFavorite(room.id, !room.favorite)))">
+              <Icon name="star" /> {{ room.favorite ? 'Retirer des favoris' : 'Ajouter aux favoris' }}</button>
+            <button v-if="state.calls.enabled && !blocked" class="mobile-only" role="menuitem"
+              @click="fromMenu(() => attempt(() => startCall(room.id, 'audio')))"><Icon name="phone" /> Appel audio</button>
+            <button v-if="canDiscuss" role="menuitem" :class="{ on: state.panel?.type === 'discussions' }"
+              @click="fromMenu(() => togglePanel('discussions'))"><Icon name="discussion" /> Discussions</button>
+            <button role="menuitem" :class="{ on: state.panel?.type === 'files' }" @click="fromMenu(() => togglePanel('files'))">
+              <Icon name="file" /> Fichiers partagés</button>
+            <button role="menuitem" :class="{ on: state.panel?.type === 'pinned' }" @click="fromMenu(() => togglePanel('pinned'))">
+              <Icon name="pin" /> Messages épinglés</button>
+            <template v-if="room.type !== 'dm'">
+              <hr />
+              <button role="menuitem" @click="fromMenu(() => emit('modal', 'roomSettings'))"><Icon name="settings" /> Paramètres du canal</button>
+            </template>
+          </div>
+        </div>
       </div>
     </header>
     <MessageList :key="room.id" :room="room" />

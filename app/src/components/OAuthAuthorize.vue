@@ -43,6 +43,8 @@ async function decide(allow) {
         <p class="consent-title"><strong>{{ info.clientName }}</strong> demande l'accès à votre compte</p>
         <p class="muted small">Connecté en tant que {{ state.me.displayName }} (@{{ state.me.username }}).
           Retour ensuite vers <strong>{{ info.redirectHost }}</strong>.</p>
+        <p class="muted small">Le nom ci-dessus est choisi par l'application elle-même : fiez-vous à l'adresse de retour,
+          et n'autorisez que si vous venez de lancer cette connexion.</p>
         <fieldset class="consent-choices">
           <label class="consent-choice">
             <input v-model="access" type="radio" value="read" />

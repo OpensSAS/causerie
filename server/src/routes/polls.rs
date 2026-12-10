@@ -161,6 +161,9 @@ pub async fn create(State(state): State<AppState>, user: AuthUser, Path(room_id)
     let (room, member) = require_member(&state, room_id, user.id).await?;
     check_can_post(&user, &room, &member, input.parent_id.is_some())?;
     let question = input.question.trim();
+    if super::messages::mentions_everyone(question) {
+        super::roles::require(&user, "mention-all")?;
+    }
     if question.is_empty() {
         fail!(bad_request, "La question est vide");
     }

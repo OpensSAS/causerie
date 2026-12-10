@@ -315,11 +315,13 @@ pub struct AttachmentRow {
     pub size: i64,
 }
 
-/// Lien de fichier signé, valable de 7 à 8 jours (arrondi au jour pour le cache).
+/// Lien de fichier signé, valable de 1 à 2 jours (arrondi au jour pour le cache).
+/// Dans le navigateur, la session suffit ensuite (si la personne est toujours membre du salon) ;
+/// la signature sert aux applications et aux outils reliés par webhook.
 pub fn file_url(state: &AppState, id: i64, filename: &str) -> String {
     let day = 86_400;
     let now = crate::state::now_ms() / 1000;
-    let exp = (now / day + 8) * day;
+    let exp = (now / day + 2) * day;
     format!("/api/files/{id}/{}?exp={exp}&sig={}", percent_encode(filename), sign_file(state, id, exp))
 }
 

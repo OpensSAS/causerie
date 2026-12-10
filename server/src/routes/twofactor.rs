@@ -90,18 +90,21 @@ pub async fn status(State(state): State<AppState>, user: AuthUser) -> AppResult<
 }
 
 /// POST /api/me/2fa/setup : nouveau secret, à confirmer par un premier code.
-pub async fn setup(State(state): State<AppState>, user: AuthUser) -> AppResult<Json<Value>> {
+pub async fn setup(State(state): State<AppState>, user: AuthUser, body: Bytes) -> AppResult<Json<Value>> {
+    let input: CodeInput = if body.is_empty() { CodeInput::default() } else { parse(&body)? };
     let r = row(&state, user.id).await?;
     if r.totp_secret.is_some() {
         fail!(conflict, "La double authentification est déjà active");
     }
+    // Avec une session volée, on ne doit pas pouvoir poser sa propre 2FA et enfermer le propriétaire.
+    check_password(&state, &r, &input.password).await?;
     let secret = totp::new_secret();
     sqlx::query("UPDATE users SET totp_pending = ? WHERE id = ?").bind(&secret).bind(user.id).execute(&state.db).await?;
     let issuer = super::branding::site_name(&state).await;
     Ok(Json(json!({ "secret": secret, "uri": totp::uri(&issuer, &r.username, &secret) })))
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Default)]
 pub struct CodeInput {
     #[serde(default)]
     code: String,

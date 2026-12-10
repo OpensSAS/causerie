@@ -29,7 +29,10 @@
         "media-src": "'self' https: http:",
         "frame-src": "https://www.youtube-nocookie.com",
         "style-src": "'self' 'unsafe-inline'",
-        "script-src": "'self'"
+        "script-src": "'self'",
+        "object-src": "'none'",
+        "base-uri": "'self'",
+        "form-action": "'self'"
       }
     }
   },

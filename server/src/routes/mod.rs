@@ -190,8 +190,9 @@ pub fn router(state: AppState) -> Router<AppState> {
         .layer(middleware::from_fn_with_state(state, check_origin))
 }
 
-/// Journal d'audit : toute modification réussie sous /admin est consignée (méthode, chemin, auteur).
-/// Le corps de la requête n'est jamais enregistré : il peut contenir des mots de passe ou des secrets.
+/// Journal d'audit : toute modification sous /admin est consignée (méthode, chemin, auteur),
+/// avec le nom des champs envoyés et, en cas d'échec, le code de refus.
+/// Les valeurs ne sont jamais enregistrées : elles peuvent contenir des mots de passe ou des secrets.
 async fn audit_admin(
     axum::extract::State(state): axum::extract::State<AppState>,
     req: axum::extract::Request,
@@ -205,15 +206,38 @@ async fn audit_admin(
     } else {
         None
     };
+    // Petits corps JSON seulement : on en retient le nom des champs (« role », « disabled »…).
+    let small_json = watched
+        && req.headers().get(axum::http::header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).is_some_and(|c| c.starts_with("application/json"))
+        && req.headers().get(axum::http::header::CONTENT_LENGTH).and_then(|v| v.to_str().ok()).and_then(|v| v.parse::<usize>().ok()).is_some_and(|n| n <= 64 * 1024);
+    let mut fields: Vec<String> = Vec::new();
+    let req = if small_json {
+        let (parts, body) = req.into_parts();
+        let bytes = axum::body::to_bytes(body, 64 * 1024).await.unwrap_or_default();
+        if let Ok(serde_json::Value::Object(map)) = serde_json::from_slice::<serde_json::Value>(&bytes) {
+            fields = map.keys().take(30).cloned().collect();
+        }
+        axum::extract::Request::from_parts(parts, axum::body::Body::from(bytes))
+    } else {
+        req
+    };
     let res = next.run(req).await;
-    if watched && res.status().is_success() {
+    let status = res.status();
+    if watched && (status.is_success() || status.is_client_error()) {
         let user = match token {
             Some(t) => crate::auth::user_from_token(&state, &t).await.ok().flatten(),
             None => None,
         };
         if let Some(user) = user {
             let action = format!("{} {}", method, path.trim_start_matches("/admin/"));
-            audit::log(&state, user.id, &action, "", json!({})).await;
+            let mut details = json!({});
+            if !fields.is_empty() {
+                details["champs"] = json!(fields);
+            }
+            if !status.is_success() {
+                details["refus"] = json!(status.as_u16());
+            }
+            audit::log(&state, user.id, &action, "", details).await;
         }
     }
     res

@@ -71,7 +71,7 @@ const ticketState = computed(() => {
       allowfullscreen referrerpolicy="strict-origin-when-cross-origin" />
     <button v-else class="video-poster" :title="`Lire : ${preview.title}`" @click="playing = true">
       <img v-if="preview.image && imageOk" :src="absolute(preview.image)" alt="" loading="lazy" @error="imageOk = false" />
-      <span class="video-play" aria-hidden="true">▶</span>
+      <span class="video-play"><Icon name="play" :size="26" /></span>
     </button>
     <a class="video-caption" :href="preview.url" target="_blank" rel="noopener noreferrer">
       <small>YouTube</small> <strong>{{ preview.title }}</strong>

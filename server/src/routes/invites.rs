@@ -310,10 +310,12 @@ pub struct Accept {
 pub async fn accept(
     State(state): State<AppState>,
     Path(token): Path<String>,
+    crate::limits::ClientIp(ip): crate::limits::ClientIp,
     headers: HeaderMap,
     body: Bytes,
 ) -> AppResult<Response> {
     let input: Accept = parse(&body)?;
+    state.limits.take(&format!("invite:ip:{ip}"), 20, crate::limits::HOUR)?;
     let r = by_token(&state, &token).await?;
     if let Some(p) = r.problem() {
         fail!(gone, "{}", p);

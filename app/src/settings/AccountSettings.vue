@@ -16,10 +16,13 @@ const pw = reactive({ currentPassword: '', newPassword: '' });
 const status = ref(state.me.status || 'auto');
 const fileInput = ref(null);
 const email = ref(state.me.email ?? '');
+const emailPassword = ref('');
+const hasPassword = () => state.me.hasPassword !== false;
 
 async function saveEmail() {
   await attempt(async () => {
-    const r = await api.put('/me/email', { email: email.value });
+    const r = await api.put('/me/email', { email: email.value, password: emailPassword.value });
+    emailPassword.value = '';
     const { user } = await api.get('/me');
     Object.assign(state.me, user);
     if (r.sent) toast(`Lien de confirmation envoyé à ${email.value}`, 'info');
@@ -85,7 +88,8 @@ const loadTfa = () => api.get('/me/2fa').then((r) => (tfa.value = r)).catch(() =
 loadTfa();
 async function startTfa() {
   await attempt(async () => {
-    const r = await api.post('/me/2fa/setup');
+    const r = await api.post('/me/2fa/setup', { password: tfaPassword.value });
+    tfaPassword.value = '';
     tfaSetup.value = { ...r, svg: qrSvg(r.uri) };
     tfaCode.value = '';
   });
@@ -240,7 +244,12 @@ const SIZES = [['small', 'Petit'], ['normal', 'Normal'], ['large', 'Grand'], ['x
         Adresse pas encore confirmée.
         <button v-if="state.me.mailEnabled" type="button" class="link" @click="resendVerification">Renvoyer le lien</button>
       </p>
-      <div class="form-actions"><button class="btn" :disabled="email === (state.me.email ?? '')">Enregistrer l'adresse</button></div>
+      <label v-if="hasPassword() && email !== (state.me.email ?? '')">Mot de passe (pour changer d'adresse)
+        <input v-model="emailPassword" type="password" autocomplete="current-password" />
+      </label>
+      <div class="form-actions">
+        <button class="btn" :disabled="email === (state.me.email ?? '') || (hasPassword() && !emailPassword)">Enregistrer l'adresse</button>
+      </div>
     </form>
   </template>
 
@@ -342,7 +351,10 @@ const SIZES = [['small', 'Petit'], ['normal', 'Normal'], ['large', 'Grand'], ['x
       <template v-else>
         <p class="muted small">En plus du mot de passe, un code à 6 chiffres donné par une application de votre téléphone
           vous sera demandé : un mot de passe volé ne suffira plus.</p>
-        <div class="form-actions"><button type="button" class="btn primary" @click="startTfa">Activer la double authentification</button></div>
+        <label>Mot de passe (pour l'activer)<input v-model="tfaPassword" type="password" autocomplete="current-password" /></label>
+        <div class="form-actions">
+          <button type="button" class="btn primary" :disabled="!tfaPassword" @click="startTfa">Activer la double authentification</button>
+        </div>
       </template>
     </section>
   </template>

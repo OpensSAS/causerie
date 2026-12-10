@@ -45,6 +45,15 @@ fn clean_filename(name: &str) -> String {
 
 pub async fn upload(State(state): State<AppState>, user: AuthUser, mut multipart: Multipart) -> AppResult<Response> {
     super::roles::require(&user, "upload-files")?;
+    // Freins : 120 envois par heure, et pas plus de 20 fichiers « maximum » en attente d'être postés.
+    state.limits.take(&format!("upload:user:{}", user.id), 120, crate::limits::HOUR)?;
+    let pending: i64 = sqlx::query_scalar("SELECT CAST(COALESCE(SUM(size), 0) AS SIGNED) FROM attachments WHERE uploader_id = ? AND message_id IS NULL")
+        .bind(user.id)
+        .fetch_one(&state.db)
+        .await?;
+    if pending as u64 > state.config.max_upload_bytes.saturating_mul(20) {
+        fail!(too_many_requests, "Trop de fichiers envoyés sans être postés : réessayez plus tard");
+    }
     let dir = upload_dir(&state);
     let max = state.config.max_upload_bytes;
     let mut out: Vec<Value> = Vec::new();

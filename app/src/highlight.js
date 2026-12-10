@@ -3,7 +3,8 @@
  * nombres et mots-clés des langages courants. Le texte est échappé ici ;
  * seules les balises <span class="tk-…"> produites ici sont du HTML.
  */
-const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const esc = (s) =>
+  s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 
 const KEYWORDS = new Set(`
 abstract and as async await break case catch class const continue def default del delete do elif else enum export

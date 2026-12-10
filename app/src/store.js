@@ -148,6 +148,12 @@ function endSession() {
   realtime?.close();
   realtime = null;
   setToken(null);
+  // Rien du compte précédent ne doit rester : brouillons en attente d'envoi, aperçus, emojis, dernier salon.
+  for (const t of draftTimers.values()) clearTimeout(t);
+  draftTimers.clear();
+  previews.clear();
+  setCustomEmojis([]);
+  localStorage.removeItem('causerie.room');
   reset();
 }
 
@@ -591,7 +597,10 @@ export function openProfile(userId, event) {
 /* Appels audio et vidéo (Jitsi) : la salle s'ouvre dans un nouvel onglet ou le navigateur du système. */
 function callWindow() {
   // Ouvert tout de suite (clic) : sinon le navigateur bloquerait la fenêtre ouverte après la requête.
-  return isApp ? null : window.open('', '_blank');
+  const win = isApp ? null : window.open('', '_blank');
+  // La page de visio (un autre site) ne doit pas pouvoir agir sur l'onglet de Causerie.
+  if (win) win.opener = null;
+  return win;
 }
 async function goToCall(url, win) {
   if (win) win.location.href = url;
@@ -779,7 +788,17 @@ export function linkedMessageId(href) {
 const previews = new Map();
 export function fetchPreview(url) {
   if (!previews.has(url)) {
-    previews.set(url, api.get(`/previews?${new URLSearchParams({ url })}`).then((r) => r.preview).catch(() => null));
+    // Mémoire bornée : au-delà de 500 adresses, la plus ancienne est oubliée.
+    if (previews.size >= 500) previews.delete(previews.keys().next().value);
+    const pending = api
+      .get(`/previews?${new URLSearchParams({ url })}`)
+      .then((r) => r.preview)
+      .catch(() => {
+        // Un échec passager n'est pas retenu : l'aperçu sera redemandé plus tard.
+        if (previews.get(url) === pending) previews.delete(url);
+        return null;
+      });
+    previews.set(url, pending);
   }
   return previews.get(url);
 }

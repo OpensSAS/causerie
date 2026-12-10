@@ -9,7 +9,7 @@ import {
 import PollView from './PollView.vue';
 import WhenPicker from './WhenPicker.vue';
 import { absolute } from '../api.js';
-import { formatTime, formatDateTime, formatSize, QUICK_EMOJIS } from '../format.js';
+import { formatTime, formatDateTime, formatSize, QUICK_EMOJIS, authorStyle } from '../format.js';
 import Avatar from './Avatar.vue';
 import Icon from './Icon.vue';
 import EmojiPicker from './EmojiPicker.vue';
@@ -163,7 +163,7 @@ onBeforeUnmount(() => window.removeEventListener('causerie:edit', onEditLast));
     </div>
     <div class="message-main">
       <div v-if="!compact" class="message-head">
-        <button v-if="author" class="author-name" @click="openProfile(author.id, $event)">{{ author.displayName }}</button>
+        <button v-if="author" class="author-name" :style="authorStyle(author.id)" @click="openProfile(author.id, $event)">{{ author.displayName }}</button>
         <strong v-else>Compte supprimé</strong>
         <span v-if="author?.statusEmoji && author?.statusText" class="author-status" :title="author.statusText"><Emoji :value="author.statusEmoji" /></span>
         <span v-if="author?.role === 'guest'" class="guest-badge" title="Compte invité : ne voit que les canaux où il a été ajouté">invité</span>

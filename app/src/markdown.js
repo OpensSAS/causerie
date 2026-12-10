@@ -11,6 +11,8 @@ import { customEmoji } from './custom-emoji.js';
 export function renderMarkdown(text, myUsername = '') {
   const slots = [];
   const keep = (html) => `\u0000${slots.push(html) - 1}\u0000`;
+  // Le caractère nul sert de repère interne : il est retiré du texte reçu, pour qu'on ne puisse pas en forger un.
+  text = text.replace(/\u0000/g, '');
 
   // Blocs de code ```...```
   let s = text.replace(/```([\w+#-]*)\n?([\s\S]*?)```/g, (_, lang, code) =>
@@ -18,10 +20,10 @@ export function renderMarkdown(text, myUsername = '') {
   // Code en ligne `...`
   s = s.replace(/`([^`\n]+)`/g, (_, code) => keep(`<code>${esc(code)}</code>`));
   // Liens avec un texte : [texte](https://…) (produits par l'éditeur visuel)
-  s = s.replace(/\[([^\]\n]{1,300})\]\((https?:\/\/[^\s()<>"]+)\)/g, (_, label, url) =>
+  s = s.replace(/\[([^\]\n]{1,300})\]\((https?:\/\/[^\s()<>"\u0000]+)\)/g, (_, label, url) =>
     keep(`<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(label)}</a>`));
   // Liens
-  s = s.replace(/\bhttps?:\/\/[^\s<>"]+/g, (url) => {
+  s = s.replace(/\bhttps?:\/\/[^\s<>"\u0000]+/g, (url) => {
     const trail = url.match(/[.,;:!?)\]]+$/)?.[0] ?? '';
     const clean = trail ? url.slice(0, -trail.length) : url;
     return keep(`<a href="${esc(clean)}" target="_blank" rel="noopener noreferrer">${esc(clean)}</a>`) + trail;
