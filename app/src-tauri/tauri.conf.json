@@ -27,6 +27,7 @@
         "connect-src": "'self' ipc: http://ipc.localhost https: http: wss: ws:",
         "img-src": "'self' data: blob: https: http:",
         "media-src": "'self' https: http:",
+        "frame-src": "https://www.youtube-nocookie.com",
         "style-src": "'self' 'unsafe-inline'",
         "script-src": "'self'"
       }

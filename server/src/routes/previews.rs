@@ -36,6 +36,8 @@ const PAGE_MAX: usize = 512 * 1024;
 const IMAGE_MAX: usize = 3 * 1024 * 1024;
 const FRESH_OK: i64 = 24 * 3600 * 1000;
 const FRESH_FAIL: i64 = 3600 * 1000;
+/// L'état d'un ticket change vite : relu au bout de 10 minutes.
+const FRESH_TICKET: i64 = 10 * 60 * 1000;
 
 /// Adresse joignable depuis Internet (et non réseau privé, local, réservé…).
 fn is_public(ip: IpAddr) -> bool {
@@ -235,6 +237,120 @@ struct PreviewRow {
     image: String,
     site: String,
     fetched_at: i64,
+    info: Option<String>,
+}
+
+/// Ticket ou demande de fusion GitHub / GitLab : adresse de l'API publique qui donne son état.
+struct Ticket {
+    api: String,
+    forge: &'static str,
+    project: String,
+    number: String,
+    pull: bool,
+}
+
+fn ticket_of(url: &str) -> Option<Ticket> {
+    let gh = Regex::new(r"^https://github\.com/([\w.-]+)/([\w.-]+)/(issues|pull)/(\d+)(?:[/?#].*)?$").unwrap();
+    if let Some(c) = gh.captures(url) {
+        // L'API « issues » de GitHub répond aussi pour les demandes de fusion (champ pull_request).
+        let pull = &c[3] == "pull";
+        return Some(Ticket {
+            api: format!("https://api.github.com/repos/{}/{}/issues/{}", &c[1], &c[2], &c[4]),
+            forge: "GitHub",
+            project: format!("{}/{}", &c[1], &c[2]),
+            number: c[4].to_string(),
+            pull,
+        });
+    }
+    // GitLab (gitlab.com ou instance publique) : …/groupe/projet/-/issues/12 ou /-/merge_requests/12.
+    let gl = Regex::new(r"^https://([^/]+)/(.+?)/-/(issues|merge_requests)/(\d+)(?:[/?#].*)?$").unwrap();
+    if let Some(c) = gl.captures(url) {
+        let project = c[2].to_string();
+        return Some(Ticket {
+            api: format!("https://{}/api/v4/projects/{}/{}/{}", &c[1], crate::model::percent_encode(&project), &c[3], &c[4]),
+            forge: "GitLab",
+            project,
+            number: c[4].to_string(),
+            pull: &c[3] == "merge_requests",
+        });
+    }
+    None
+}
+
+/// Lit l'état du ticket ; None si l'API ne répond pas (projet privé, limite atteinte…).
+async fn fetch_ticket(t: &Ticket, url: &str) -> Option<PreviewRow> {
+    let f = tokio::time::timeout(Duration::from_secs(8), fetch_public(&t.api, PAGE_MAX, "application/json"))
+        .await
+        .ok()?
+        .ok()?;
+    let v: Value = serde_json::from_slice(&f.body).ok()?;
+    let title = v["title"].as_str()?;
+    let raw_state = v["state"].as_str().unwrap_or("");
+    let draft = v["draft"].as_bool().unwrap_or(false) || v["work_in_progress"].as_bool().unwrap_or(false);
+    let pull = if t.forge == "GitHub" { v["pull_request"].is_object() } else { t.pull };
+    let state = if v["merged"].as_bool() == Some(true)
+        || v["merged_at"].as_str().is_some()
+        || v["pull_request"]["merged_at"].as_str().is_some()
+        || raw_state == "merged"
+    {
+        "merged"
+    } else if raw_state == "closed" || raw_state == "locked" {
+        if v["state_reason"].as_str() == Some("not_planned") { "not_planned" } else { "closed" }
+    } else if draft {
+        "draft"
+    } else {
+        "open"
+    };
+    let author = v["user"]["login"].as_str().or(v["author"]["username"].as_str()).unwrap_or("");
+    let comments = v["comments"].as_i64().or(v["user_notes_count"].as_i64()).unwrap_or(0);
+    let labels: Vec<String> = v["labels"]
+        .as_array()
+        .map(|a| a.iter().filter_map(|l| l["name"].as_str().or(l.as_str()).map(|s| clean(s, 40))).take(5).collect())
+        .unwrap_or_default();
+    let body = v["body"].as_str().or(v["description"].as_str()).unwrap_or("");
+    let info = json!({
+        "kind": if pull { "pull" } else { "issue" },
+        "forge": t.forge,
+        "project": t.project,
+        "number": t.number,
+        "state": state,
+        "author": clean(author, 60),
+        "comments": comments,
+        "labels": labels,
+    });
+    Some(PreviewRow {
+        url: url.to_string(),
+        ok: true,
+        title: clean(title, 200),
+        description: clean(body, 300),
+        image: String::new(),
+        site: clean(&format!("{} · {}", t.forge, t.project), 80),
+        fetched_at: now_ms(),
+        info: Some(info.to_string()),
+    })
+}
+
+/// Vidéo YouTube : titre, chaîne et vignette par le service oEmbed (la page elle-même est trop lourde).
+async fn fetch_youtube(url: &str) -> Option<PreviewRow> {
+    let u = reqwest::Url::parse(url).ok()?;
+    let host = u.host_str()?.trim_start_matches("www.").trim_start_matches("m.").trim_start_matches("music.");
+    if host != "youtube.com" && host != "youtu.be" {
+        return None;
+    }
+    let api = format!("https://www.youtube.com/oembed?format=json&url={}", crate::model::percent_encode(url));
+    let f = tokio::time::timeout(Duration::from_secs(8), fetch_public(&api, 64 * 1024, "application/json")).await.ok()?.ok()?;
+    let v: Value = serde_json::from_slice(&f.body).ok()?;
+    let image = v["thumbnail_url"].as_str().filter(|i| i.starts_with("https://") && i.len() <= 2048).unwrap_or("");
+    Some(PreviewRow {
+        url: url.to_string(),
+        ok: true,
+        title: clean(v["title"].as_str()?, 200),
+        description: clean(v["author_name"].as_str().unwrap_or(""), 300),
+        image: image.to_string(),
+        site: "YouTube".into(),
+        fetched_at: now_ms(),
+        info: None,
+    })
 }
 
 fn preview_json(hash: &str, row: &PreviewRow) -> Value {
@@ -247,6 +363,7 @@ fn preview_json(hash: &str, row: &PreviewRow) -> Value {
         "description": row.description,
         "site": row.site,
         "image": (!row.image.is_empty()).then(|| format!("/api/previews/{hash}/image")),
+        "ticket": row.info.as_deref().and_then(|i| serde_json::from_str::<Value>(i).ok()),
     })
 }
 
@@ -266,38 +383,43 @@ pub async fn get(State(state): State<AppState>, _user: AuthUser, Query(q): Query
     }
     let hash = url_hash(&url);
     let cached: Option<PreviewRow> = sqlx::query_as(
-        "SELECT url, ok, title, description, image, site, fetched_at FROM link_previews WHERE url_hash = ?",
+        "SELECT url, ok, title, description, image, site, fetched_at, info FROM link_previews WHERE url_hash = ?",
     )
     .bind(&hash)
     .fetch_optional(&state.db)
     .await?;
     if let Some(row) = &cached {
-        let fresh = if row.ok { FRESH_OK } else { FRESH_FAIL };
+        let fresh = if row.info.is_some() { FRESH_TICKET } else if row.ok { FRESH_OK } else { FRESH_FAIL };
         if now_ms() - row.fetched_at < fresh {
             return Ok(Json(json!({ "preview": preview_json(&hash, row) })));
         }
     }
 
-    let fetched = tokio::time::timeout(
+    // Ticket GitHub / GitLab (son état, par l'API) ou vidéo YouTube (oEmbed) ; sinon, la page comme d'habitude.
+    let ticket = match ticket_of(&url) {
+        Some(t) => fetch_ticket(&t, &url).await,
+        None => fetch_youtube(&url).await,
+    };
+    let fetched = if ticket.is_some() { Err(String::new()) } else { tokio::time::timeout(
         Duration::from_secs(8),
         fetch_public(&url, PAGE_MAX, "text/html,application/xhtml+xml;q=0.9,*/*;q=0.1"),
     )
     .await
-    .unwrap_or_else(|_| Err("délai dépassé".into()));
-    let row = match fetched {
+    .unwrap_or_else(|_| Err("délai dépassé".into())) };
+    let row = if let Some(t) = ticket { t } else { match fetched {
         Ok(f) if f.content_type.contains("html") => {
             let m = parse_html(&String::from_utf8_lossy(&f.body), &f.url);
-            PreviewRow { url: url.clone(), ok: true, title: m.title, description: m.description, image: m.image, site: m.site, fetched_at: now_ms() }
+            PreviewRow { url: url.clone(), ok: true, title: m.title, description: m.description, image: m.image, site: m.site, fetched_at: now_ms(), info: None }
         }
         other => {
             if let Err(e) = other {
                 tracing::debug!("aperçu impossible pour {url} : {e}");
             }
-            PreviewRow { url: url.clone(), ok: false, title: String::new(), description: String::new(), image: String::new(), site: String::new(), fetched_at: now_ms() }
+            PreviewRow { url: url.clone(), ok: false, title: String::new(), description: String::new(), image: String::new(), site: String::new(), fetched_at: now_ms(), info: None }
         }
-    };
+    } };
     sqlx::query(
-        "REPLACE INTO link_previews (url_hash, url, ok, title, description, image, site, fetched_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        "REPLACE INTO link_previews (url_hash, url, ok, title, description, image, site, fetched_at, info) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(&hash)
     .bind(&row.url)
@@ -307,6 +429,7 @@ pub async fn get(State(state): State<AppState>, _user: AuthUser, Query(q): Query
     .bind(&row.image)
     .bind(&row.site)
     .bind(row.fetched_at)
+    .bind(&row.info)
     .execute(&state.db)
     .await?;
     // L'image a pu changer : on oublie l'ancienne copie.
@@ -383,6 +506,16 @@ mod tests {
         for ip in ["1.1.1.1", "93.184.216.34", "2606:4700:4700::1111"] {
             assert!(is_public(ip.parse().unwrap()), "{ip} devrait être acceptée");
         }
+    }
+
+    #[test]
+    fn tickets_reconnus() {
+        let t = ticket_of("https://github.com/rust-lang/rust/pull/123#issuecomment-1").unwrap();
+        assert_eq!(t.api, "https://api.github.com/repos/rust-lang/rust/issues/123");
+        assert!(t.pull);
+        let t = ticket_of("https://gitlab.com/gitlab-org/gitlab/-/issues/42").unwrap();
+        assert_eq!(t.api, "https://gitlab.com/api/v4/projects/gitlab-org%2Fgitlab/issues/42");
+        assert!(ticket_of("https://github.com/rust-lang/rust").is_none());
     }
 
     #[test]
