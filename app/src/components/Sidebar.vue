@@ -1,9 +1,10 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
-import { state, openRoom, openHome, followedThreads, logout, setPanel, markRoomUnread, markRoomRead, setRoomNotify, setStatus, setFavorite, setPrefs, attempt } from '../store.js';
+import { state, openRoom, openHome, openDirectory, can, followedThreads, logout, setPanel, markRoomUnread, markRoomRead, setRoomNotify, setStatus, setFavorite, setPrefs, attempt } from '../store.js';
 import { formatShort, roomIcon } from '../format.js';
 import Avatar from './Avatar.vue';
 import Icon from './Icon.vue';
+import Emoji from './Emoji.vue';
 
 const emit = defineEmits(['modal', 'navigate']);
 const filter = ref('');
@@ -65,6 +66,7 @@ const sections = computed(() => {
   if (flag('groupFavorites', true)) out.push({ key: 'fav', title: 'Favoris', rooms: take((r) => r.favorite) });
   if (flag('groupTypes', true)) {
     out.push({ key: 'teams', title: 'Équipes', rooms: take((r) => r.isTeam) });
+    out.push({ key: 'discussions', title: 'Discussions', rooms: take((r) => r.parentId) });
     out.push({ key: 'channels', title: 'Canaux', rooms: take((r) => r.type !== 'dm'), actions: 'channels' });
     out.push({ key: 'dms', title: 'Messages directs', rooms: take((r) => r.type === 'dm'), actions: 'dms' });
   } else {
@@ -95,6 +97,14 @@ const peer = (r) => (r.dmUser ? state.users[r.dmUser.id] ?? r.dmUser : null);
 function go(id) {
   openRoom(id);
   emit('navigate');
+}
+
+/** Ouvre un menu (en fermant les autres) ; un second clic le referme. */
+function toggleMenu(name) {
+  const which = { user: userMenu, view: viewMenu, create: createMenu }[name];
+  const open = which.value;
+  closeMenus();
+  which.value = !open;
 }
 
 function closeMenus() {
@@ -135,17 +145,17 @@ function openModal(name) {
 <template>
   <aside class="sidebar" @click="closeMenus">
     <header class="sidebar-head">
-      <button class="me" @click.stop="const o = !userMenu; closeMenus(); userMenu = o">
+      <button class="me" @click.stop="toggleMenu('user')">
         <Avatar :user="state.me" :size="32" :online="state.connected" />
         <span class="me-name">
           <strong>{{ state.me.displayName }}</strong>
           <small :title="meLine">{{ meLine }}</small>
         </span>
       </button>
-      <button class="icon-btn" :class="{ on: viewMenu }" title="Affichage de la liste" @click.stop="closeMenus(); viewMenu = true">
+      <button class="icon-btn" :class="{ on: viewMenu }" title="Affichage de la liste" @click.stop="toggleMenu('view')">
         <Icon name="sort" />
       </button>
-      <button class="icon-btn" :class="{ on: createMenu }" title="Créer" @click.stop="closeMenus(); createMenu = true">
+      <button class="icon-btn" :class="{ on: createMenu }" title="Créer" @click.stop="toggleMenu('create')">
         <Icon name="plus" />
       </button>
       <button class="icon-btn" title="Mis de côté" @click="setPanel({ type: 'saved' }); emit('navigate')">
@@ -177,16 +187,21 @@ function openModal(name) {
       <div v-if="createMenu" class="popover create-menu" role="menu" @click.stop>
         <button @click="create('newDm')"><Icon name="users" /> Message direct</button>
         <template v-if="state.me.role !== 'guest'">
-          <button @click="create('newRoom')"><Icon name="hash" /> Canal</button>
-          <button @click="create('newTeam')"><Icon name="team" /> Équipe</button>
-          <hr />
-          <button @click="create('browse')"><Icon name="compass" /> Parcourir les canaux</button>
+          <button v-if="can('create-channel') || can('create-private')" @click="create('newRoom')"><Icon name="hash" /> Canal</button>
+          <button v-if="can('create-team')" @click="create('newTeam')"><Icon name="team" /> Équipe</button>
+          <template v-if="can('browse-directory')">
+            <hr />
+            <button @click="create('browse')"><Icon name="compass" /> Parcourir les canaux</button>
+          </template>
         </template>
       </div>
       <div v-if="userMenu" class="popover user-menu" @click.stop>
         <button v-for="st in STATUSES" :key="st.value" @click="pickStatus(st.value)">
           <Icon :name="(state.me.status || 'auto') === st.value ? 'check' : 'blank'" /> {{ st.label }}
         </button>
+        <hr />
+        <button @click="openModal('status')"><Emoji v-if="state.me.statusEmoji" :value="state.me.statusEmoji" /><Icon v-else name="smile" />
+          {{ state.me.statusText ? state.me.statusText : 'Définir un statut' }}</button>
         <hr />
         <button @click="openModal('profile')"><Icon name="settings" /> Réglages</button>
         <button v-if="state.me.role === 'admin'" @click="openModal('admin')"><Icon name="shield" /> Administration</button>
@@ -199,9 +214,13 @@ function openModal(name) {
     </div>
 
     <nav class="sidebar-scroll">
-      <button class="room-item threads-entry" :class="{ active: state.currentRoomId === null }" @click="openHome(); emit('navigate')">
+      <button class="room-item threads-entry" :class="{ active: state.currentRoomId === null && !state.directory }" @click="openHome(); emit('navigate')">
         <Icon name="home" :size="16" />
         <span class="room-name">Accueil</span>
+      </button>
+      <button class="room-item threads-entry" :class="{ active: state.directory }" @click="openDirectory(); emit('navigate')">
+        <Icon name="book" :size="16" />
+        <span class="room-name">Annuaire</span>
       </button>
       <button v-if="threadStats.count" class="room-item threads-entry"
         :class="{ active: state.panel?.type === 'threads', unread: threadStats.unread > 0 }"

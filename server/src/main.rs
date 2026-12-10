@@ -8,6 +8,7 @@ mod push;
 mod realtime;
 mod routes;
 mod state;
+mod totp;
 
 use std::{net::SocketAddr, sync::Arc, time::Duration};
 
@@ -54,6 +55,10 @@ async fn main() {
         hub: Arc::new(Hub::default()),
     };
 
+    if let Err(e) = routes::roles::load(&state).await {
+        tracing::warn!("rôles : {}", e.message);
+    }
+
     // Nettoyage horaire des fichiers envoyés mais jamais utilisés.
     let cleaner = state.clone();
     tokio::spawn(async move {
@@ -62,6 +67,9 @@ async fn main() {
             tick.tick().await;
             if let Err(e) = routes::files::clean_orphans(&cleaner).await {
                 tracing::warn!("nettoyage des fichiers : {}", e.message);
+            }
+            if let Err(e) = routes::retention::purge(&cleaner).await {
+                tracing::warn!("rétention : {}", e.message);
             }
         }
     });
@@ -73,6 +81,7 @@ async fn main() {
         loop {
             tick.tick().await;
             routes::emails::run_digest(&digester).await;
+            routes::account::expire_statuses(&digester).await;
         }
     });
 

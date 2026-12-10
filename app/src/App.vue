@@ -1,5 +1,5 @@
 <script setup>
-import { onMounted, ref, watchEffect } from 'vue';
+import { onMounted, ref, watch, watchEffect } from 'vue';
 import { state, boot, unreadTotal } from './store.js';
 import { branding } from './branding.js';
 import { setUnreadBadge } from './native.js';
@@ -10,6 +10,7 @@ import RoomView from './components/RoomView.vue';
 import SidePanel from './components/SidePanel.vue';
 import Modals from './modals/Modals.vue';
 import SettingsView from './settings/SettingsView.vue';
+import ProfileCard from './components/ProfileCard.vue';
 
 const modal = ref(null);
 
@@ -35,6 +36,14 @@ function onModal(name) {
   else modal.value = name;
 }
 // Autorisation d'un assistant IA (OAuth) : page à part, après connexion.
+// Fenêtres demandées depuis le magasin (un message, un profil…).
+watch(() => state.modalRequest, (name) => {
+  if (!name) return;
+  onModal(name);
+  state.modalRequest = null;
+});
+// Fiche profil ouverte : fermée en passant aux réglages.
+watch(settings, () => (state.profileCard = null));
 const authorizing = new URLSearchParams(location.search).has('oauth_authorize');
 const navOpen = ref(false);
 
@@ -60,6 +69,7 @@ watchEffect(() => {
         <RoomView @modal="onModal" @menu="navOpen = true" />
         <SidePanel @modal="onModal" />
         <Modals :modal="modal" @close="modal = null" />
+        <ProfileCard v-if="state.profileCard" :key="state.profileCard.userId" />
       </div>
       <SettingsView v-if="settings !== null" :section="settings" @section="openSettings" @close="closeSettings" />
     </template>

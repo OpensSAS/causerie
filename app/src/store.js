@@ -1,7 +1,8 @@
 import { reactive } from 'vue';
 import { api, connectRealtime, setToken, isApp, serverUrl } from './api.js';
 import { loadBranding, applyBranding } from './branding.js';
-import { showNotification } from './native.js';
+import { showNotification, openExternal } from './native.js';
+import { setCustomEmojis } from './custom-emoji.js';
 
 /* ------------------------------------------------------------------ */
 /* État partagé                                                         */
@@ -30,6 +31,12 @@ const initial = () => ({
   commands: [], // commandes « / » proposées dans la zone de saisie
   scheduled: { scheduled: [], reminders: [] }, // mes messages programmés et rappels
   ephemeral: {}, // "roomId:parentId" -> réponses de commandes visibles de moi seul
+  emojis: [], // emoji personnalisés { id, name, url }
+  calls: { enabled: false, baseUrl: '' }, // appels Jitsi
+  directory: false, // annuaire affiché à la place de la conversation
+  profileCard: null, // { userId, x, y } : fiche profil ouverte
+  modalRequest: null, // fenêtre demandée hors de la barre latérale (ex. depuis un message)
+  modalData: null, // contexte de cette fenêtre
 });
 
 export const state = reactive(initial());
@@ -220,6 +227,11 @@ export async function startSession(user) {
   realtime = connectRealtime({ onEvent: handleEvent, onStatus: onConnection });
   loadCommands();
   loadScheduled();
+  api.get('/emojis').then((r) => {
+    state.emojis = r.emojis;
+    setCustomEmojis(r.emojis);
+  }).catch(() => {});
+  api.get('/calls/config').then((r) => (state.calls = r)).catch(() => {});
   if (emailNotice.value) {
     toast(emailNotice.value, emailNotice.error ? undefined : 'info');
     emailNotice.value = '';
@@ -296,6 +308,17 @@ function handleEvent(ev) {
         const t = state.threads[ev.parentId];
         if (t) t.replies = t.replies.filter((x) => x.id !== ev.messageId);
       }
+      break;
+    case 'emojis.updated':
+      state.emojis = ev.emojis;
+      setCustomEmojis(ev.emojis);
+      break;
+    case 'calls.updated':
+      state.calls = { enabled: ev.enabled, baseUrl: ev.baseUrl };
+      break;
+    case 'roles.updated':
+      // Droits modifiés : on recharge les siens (boutons affichés ou non).
+      api.get('/me').then(({ user }) => (state.me = { ...state.me, ...user })).catch(() => {});
       break;
     case 'branding.updated':
       applyBranding(ev.branding);
@@ -530,6 +553,7 @@ export async function openRoom(roomId) {
   const room = state.rooms[roomId];
   if (!room) return;
   localStorage.setItem('causerie.room', String(roomId));
+  state.directory = false;
   const keepPanel = state.currentRoomId === roomId ? state.panel : state.panel?.type === 'search' ? state.panel : null;
   state.currentRoomId = roomId;
   state.panel = keepPanel;
@@ -544,8 +568,59 @@ export async function openRoom(roomId) {
 /** Écran d'accueil : aucune conversation ouverte. */
 export function openHome() {
   localStorage.setItem('causerie.room', 'accueil');
+  state.directory = false;
   state.currentRoomId = null;
   state.panel = null;
+}
+
+/** Annuaire (personnes, canaux, équipes) à la place de la conversation. */
+export function openDirectory() {
+  state.directory = true;
+  state.currentRoomId = null;
+  state.panel = null;
+}
+
+/** Fiche profil d'une personne, ouverte près de l'élément cliqué. */
+export function openProfile(userId, event) {
+  const r = event?.currentTarget?.getBoundingClientRect?.();
+  // Élément large (ligne de l'annuaire) : près du pointeur ; petit (avatar, nom) : juste à sa droite.
+  const x = !r ? 200 : r.width > 160 && event.clientX ? event.clientX + 12 : r.right + 8;
+  state.profileCard = { userId, x, y: r ? r.top : 120 };
+}
+
+/* Appels audio et vidéo (Jitsi) : la salle s'ouvre dans un nouvel onglet ou le navigateur du système. */
+function callWindow() {
+  // Ouvert tout de suite (clic) : sinon le navigateur bloquerait la fenêtre ouverte après la requête.
+  return isApp ? null : window.open('', '_blank');
+}
+async function goToCall(url, win) {
+  if (win) win.location.href = url;
+  else await openExternal(url);
+}
+export async function startCall(roomId, kind = 'video') {
+  const win = callWindow();
+  try {
+    const { url } = await api.post(`/rooms/${roomId}/call`, { kind });
+    await goToCall(url, win);
+  } catch (err) {
+    win?.close();
+    throw err;
+  }
+}
+export async function joinCall(messageId) {
+  const win = callWindow();
+  try {
+    const { url } = await api.post(`/messages/${messageId}/call/join`);
+    await goToCall(url, win);
+  } catch (err) {
+    win?.close();
+    throw err;
+  }
+}
+
+/** Droit du compte connecté (rôle) ; les administrateurs ont tout. */
+export function can(permission) {
+  return state.me?.role === 'admin' || !!state.me?.permissions?.includes(permission);
 }
 
 export async function loadLatest(roomId) {
@@ -780,6 +855,24 @@ export function setPanel(panel) {
   state.panel = panel;
 }
 
+/** Ouvre une fenêtre (modale) depuis n'importe quel composant, avec son contexte. */
+export function requestModal(name, data = null) {
+  state.modalData = data;
+  state.modalRequest = name;
+}
+
+/** Fenêtre de création d'une discussion, depuis le salon ouvert ou un de ses messages. */
+export function startDiscussion(message = null) {
+  requestModal('discussion', { roomId: message?.roomId ?? state.currentRoomId, message });
+}
+
+export async function createDiscussion(roomId, data) {
+  const { room } = await api.post(`/rooms/${roomId}/discussions`, data);
+  upsertRoom(room);
+  openRoom(room.id);
+  return room;
+}
+
 export async function createRoom(data) {
   const { room } = await api.post('/rooms', data);
   upsertRoom(room);
@@ -791,7 +884,8 @@ export async function createRoom(data) {
 export async function openDm(who) {
   const { room } = await api.post('/rooms/dm', Array.isArray(who) ? { userIds: who } : { userId: who });
   upsertRoom(room);
-  openRoom(room.id);
+  await openRoom(room.id);
+  return room;
 }
 
 export async function joinRoom(roomId) {

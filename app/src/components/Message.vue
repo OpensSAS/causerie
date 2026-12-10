@@ -4,6 +4,7 @@ import { renderMarkdown, isEmojiOnly } from '../markdown.js';
 import {
   state, toggleReaction, deleteMessage, editMessage, openThread, markUnreadFrom, attempt, toast,
   quoteMessage, messageLink, setPinned, setSaved, jumpToMessage, firstLink, setReminder,
+  startDiscussion, openRoom, joinRoom, openProfile, joinCall, can,
 } from '../store.js';
 import PollView from './PollView.vue';
 import WhenPicker from './WhenPicker.vue';
@@ -12,6 +13,7 @@ import { formatTime, formatDateTime, formatSize, QUICK_EMOJIS } from '../format.
 import Avatar from './Avatar.vue';
 import Icon from './Icon.vue';
 import EmojiPicker from './EmojiPicker.vue';
+import Emoji from './Emoji.vue';
 import LinkPreview from './LinkPreview.vue';
 import HistoryModal from '../modals/HistoryModal.vue';
 import RichEditor from './RichEditor.vue';
@@ -25,6 +27,13 @@ const props = defineProps({
 });
 
 const editing = ref(false);
+const canDiscuss = computed(() => state.me.role !== 'guest' && can('create-discussion') && !state.rooms[props.message.roomId]?.parentId);
+/** Ouvre la discussion annoncée (la rejoint si elle est publique). */
+async function openDiscussion() {
+  const id = props.message.discussion.id;
+  if (state.rooms[id]) return openRoom(id);
+  await attempt(() => joinRoom(id));
+}
 const reminding = ref(false);
 const reminder = computed(() => state.scheduled.reminders.find((r) => r.messageId === props.message.id));
 async function remind(at) {
@@ -147,11 +156,16 @@ onBeforeUnmount(() => window.removeEventListener('causerie:edit', onEditLast));
     @mouseleave="picker = false; fullPicker = false; more = false">
     <div class="message-gutter">
       <time v-if="compact" class="hover-time" :title="formatDateTime(message.createdAt)">{{ formatTime(message.createdAt) }}</time>
-      <Avatar v-else :user="author ?? { id: 0, displayName: '?' }" :size="36" />
+      <button v-else class="avatar-btn" :disabled="!author" :aria-label="author ? `Profil de ${author.displayName}` : null"
+        @click="author && openProfile(author.id, $event)">
+        <Avatar :user="author ?? { id: 0, displayName: '?' }" :size="36" />
+      </button>
     </div>
     <div class="message-main">
       <div v-if="!compact" class="message-head">
-        <strong>{{ author?.displayName ?? 'Compte supprimé' }}</strong>
+        <button v-if="author" class="author-name" @click="openProfile(author.id, $event)">{{ author.displayName }}</button>
+        <strong v-else>Compte supprimé</strong>
+        <span v-if="author?.statusEmoji && author?.statusText" class="author-status" :title="author.statusText"><Emoji :value="author.statusEmoji" /></span>
         <span v-if="author?.role === 'guest'" class="guest-badge" title="Compte invité : ne voit que les canaux où il a été ajouté">invité</span>
         <span v-if="author?.bot" class="bot-badge" title="Publié automatiquement (bot, webhook ou commande)">BOT</span>
         <span v-else-if="author" class="username">@{{ author.username }}</span>
@@ -199,9 +213,22 @@ onBeforeUnmount(() => window.removeEventListener('causerie:edit', onEditLast));
       <div v-if="message.reactions.length" class="reactions">
         <button v-for="r in message.reactions" :key="r.emoji" class="reaction" :class="{ mine: r.userIds.includes(state.me.id) }"
           :title="names(r.userIds)" @click="attempt(() => toggleReaction(message.id, r.emoji))">
-          <span>{{ r.emoji }}</span> {{ r.userIds.length }}
+          <Emoji :value="r.emoji" /> {{ r.userIds.length }}
         </button>
       </div>
+
+      <div v-if="message.call" class="call-card">
+        <Icon :name="message.call.audio ? 'phone' : 'video'" :size="20" />
+        <span><strong>{{ message.call.audio ? 'Appel audio' : 'Appel vidéo' }}</strong>
+          <small>Lancé à {{ formatTime(message.createdAt) }}</small></span>
+        <button class="btn primary small" @click="attempt(() => joinCall(message.id))">Rejoindre</button>
+      </div>
+
+      <button v-if="message.discussion" class="discussion-card" @click="openDiscussion">
+        <Icon name="discussion" :size="18" />
+        <span><strong>{{ message.discussion.name }}</strong>
+          <small>{{ message.discussion.messageCount }} message{{ message.discussion.messageCount > 1 ? 's' : '' }}<template v-if="message.discussion.lastAt"> · dernier {{ formatDateTime(message.discussion.lastAt) }}</template></small></span>
+      </button>
 
       <button v-if="!inThread && message.thread" class="thread-summary" @click="attempt(() => openThread(message.id))">
         <span class="thread-avatars">
@@ -213,13 +240,14 @@ onBeforeUnmount(() => window.removeEventListener('causerie:edit', onEditLast));
     </div>
 
     <div v-if="!editing" class="message-actions">
-      <button title="Réagir" @click="togglePicker"><Icon name="smile" /></button>
+      <button v-if="can('react')" title="Réagir" @click="togglePicker"><Icon name="smile" /></button>
       <button v-if="!inThread" title="Répondre dans un fil" @click="attempt(() => openThread(message.id))"><Icon name="thread" /></button>
       <button title="Citer" @click="quoteMessage(message, inThread)"><Icon name="quote" /></button>
-      <button v-if="mine" title="Modifier" @click="startEdit"><Icon name="edit" /></button>
+      <button v-if="mine && can('edit-own-messages')" title="Modifier" @click="startEdit"><Icon name="edit" /></button>
       <button title="Plus d'actions" @click="toggleMore"><Icon name="more" /></button>
       <div v-if="more" class="popover message-menu" :class="{ up: menuUp }">
         <button v-if="!inThread" @click="menu(() => markUnreadFrom(message))"><Icon name="unread" /> Marquer non lu à partir d'ici</button>
+        <button v-if="!inThread && canDiscuss" @click="menu(() => startDiscussion(message))"><Icon name="discussion" /> Lancer une discussion</button>
         <button @click="menu(copyLink)"><Icon name="link" /> Copier le lien</button>
         <button @click="more = false; reminding = true"><Icon name="clock" /> {{ reminder ? 'Changer le rappel' : 'Me le rappeler…' }}</button>
         <button @click="menu(() => setSaved(message, !saved))"><Icon name="bookmark" /> {{ saved ? 'Ne plus garder de côté' : 'Mettre de côté' }}</button>

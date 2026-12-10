@@ -4,7 +4,7 @@ export function formatTime(ts) {
 
 /** Heure aujourd'hui, « Hier », sinon la date courte (liste des conversations). */
 /** Icône d'un salon : équipe, privé, public, conversation. */
-export const roomIcon = (r) => (r.type === 'dm' ? 'users' : r.isTeam ? 'team' : r.type === 'private' ? 'lock' : 'hash');
+export const roomIcon = (r) => (r.type === 'dm' ? 'users' : r.parentId ? 'discussion' : r.isTeam ? 'team' : r.type === 'private' ? 'lock' : 'hash');
 
 export function formatShort(ts) {
   const d = new Date(ts);

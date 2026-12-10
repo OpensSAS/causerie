@@ -7,7 +7,7 @@ import { renderMarkdown } from '../markdown.js';
 
 const cfg = ref(null);
 const mode = ref('login');
-const form = reactive({ server: serverUrl(), username: '', displayName: '', password: '', email: '' });
+const form = reactive({ server: serverUrl(), username: '', displayName: '', password: '', email: '', code: '' });
 
 // Lien d'invitation : …/?invite=<jeton>
 const inviteToken = new URLSearchParams(location.search).get('invite');
@@ -72,13 +72,20 @@ async function submit() {
     if (mode.value === 'forgot') return await sendForgot();
     if (mode.value === 'reset') return await sendReset();
     const body = { username: form.username, password: form.password, client: isApp ? 'app' : undefined };
-    if (mode.value !== 'login') body.displayName = form.displayName;
-    let url = mode.value === 'login' ? '/auth/login' : '/auth/register';
+    // Double authentification : 2e étape, même requête avec le code à 6 chiffres (ou un code de secours).
+    if (mode.value === 'code') body.code = form.code.trim();
+    else if (mode.value !== 'login') body.displayName = form.displayName;
+    let url = mode.value === 'login' || mode.value === 'code' ? '/auth/login' : '/auth/register';
     if (mode.value === 'invite') {
       url = `/invites/${encodeURIComponent(inviteToken)}/accept`;
       body.email = form.email;
     }
-    const { user, token } = await api.post(url, body);
+    const { user, token, twoFactor } = await api.post(url, body);
+    if (twoFactor) {
+      mode.value = 'code';
+      form.code = '';
+      return;
+    }
     if (token) setToken(token);
     if (inviteToken) history.replaceState(null, '', location.pathname);
     await startSession(user);
@@ -138,7 +145,14 @@ function toggleMode() {
         <button type="button" class="btn sso-btn" @click="sso">Se connecter avec {{ cfg.sso.name }}</button>
         <div class="login-or"><span>ou avec un identifiant</span></div>
       </template>
-      <label v-if="mode !== 'reset'">
+      <template v-if="mode === 'code'">
+        <p class="muted small">Ouvrez votre application d'authentification et saisissez le code affiché pour
+          <strong>{{ form.username }}</strong>. Sans téléphone : un code de secours.</p>
+        <label>Code de vérification
+          <input v-model="form.code" inputmode="numeric" autocomplete="one-time-code" autofocus maxlength="12" placeholder="123456" required />
+        </label>
+      </template>
+      <label v-if="mode !== 'reset' && mode !== 'code'">
         {{ mode === 'forgot' ? 'Identifiant ou adresse email' : 'Identifiant' }}
         <input v-model="form.username" :autofocus="!isApp || !!form.server" autocapitalize="off" autocomplete="username" required />
       </label>
@@ -152,17 +166,17 @@ function toggleMode() {
         Nom affiché
         <input v-model="form.displayName" autocomplete="name" placeholder="Ex. Marie Dupont" />
       </label>
-      <label v-if="mode !== 'forgot'">
+      <label v-if="mode !== 'forgot' && mode !== 'code'">
         {{ mode === 'reset' ? 'Nouveau mot de passe' : 'Mot de passe' }}
         <input v-model="form.password" type="password" :autocomplete="mode === 'login' ? 'current-password' : 'new-password'"
           :minlength="mode !== 'login' ? 8 : undefined" required />
       </label>
       <p v-if="error" class="form-error">{{ error }}</p>
       <button class="btn primary" :disabled="busy">
-        {{ { login: 'Se connecter', forgot: 'Recevoir le lien', reset: 'Changer le mot de passe' }[mode] ?? 'Créer le compte' }}
+        {{ { login: 'Se connecter', code: 'Valider', forgot: 'Recevoir le lien', reset: 'Changer le mot de passe' }[mode] ?? 'Créer le compte' }}
       </button>
       <button v-if="mode === 'login' && cfg?.mail" type="button" class="link" @click="mode = 'forgot'; info = ''">Mot de passe oublié ?</button>
-      <button v-if="mode === 'forgot' || mode === 'reset'" type="button" class="link" @click="mode = 'login'">Retour à la connexion</button>
+      <button v-if="mode === 'forgot' || mode === 'reset' || mode === 'code'" type="button" class="link" @click="mode = 'login'">Retour à la connexion</button>
       <button v-if="mode === 'invite'" type="button" class="link" @click="mode = 'login'">J'ai déjà un compte</button>
       <button v-else-if="cfg?.registration && !cfg.needsSetup && (mode === 'login' || mode === 'register')" type="button" class="link" @click="toggleMode">
         {{ mode === 'login' ? 'Pas encore de compte ? Créer un compte' : "J'ai déjà un compte" }}

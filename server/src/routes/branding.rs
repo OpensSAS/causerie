@@ -41,7 +41,7 @@ fn dir(state: &AppState) -> PathBuf {
 }
 
 /// Type d'un fichier d'après ses premiers octets, avec son extension.
-fn sniff(bytes: &[u8]) -> Option<(&'static str, &'static str)> {
+pub(crate) fn sniff(bytes: &[u8]) -> Option<(&'static str, &'static str)> {
     let head = std::str::from_utf8(&bytes[..bytes.len().min(512)]).unwrap_or("").trim_start_matches('\u{feff}').trim_start();
     Some(match bytes {
         [0x89, b'P', b'N', b'G', ..] => ("image/png", "png"),
@@ -58,7 +58,7 @@ fn sniff(bytes: &[u8]) -> Option<(&'static str, &'static str)> {
     })
 }
 
-fn valid_file(name: &str) -> bool {
+pub(crate) fn valid_file(name: &str) -> bool {
     let Some((stem, ext)) = name.split_once('.') else { return false };
     stem.len() == 32 && stem.bytes().all(|b| b.is_ascii_hexdigit()) && ext.len() <= 5 && ext.bytes().all(|b| b.is_ascii_alphanumeric())
 }
@@ -76,6 +76,11 @@ fn defaults() -> Value {
 }
 
 /// Réglages enregistrés, complétés par les valeurs par défaut.
+/// Nom de l'instance (« Causerie » par défaut).
+pub async fn site_name(state: &AppState) -> String {
+    stored(state).await.ok().and_then(|b| b["siteName"].as_str().map(str::to_string)).filter(|s| !s.is_empty()).unwrap_or_else(|| "Causerie".into())
+}
+
 async fn stored(state: &AppState) -> AppResult<Value> {
     let raw: Option<String> = sqlx::query_scalar("SELECT value FROM site_settings WHERE name = 'branding'")
         .fetch_optional(&state.db)

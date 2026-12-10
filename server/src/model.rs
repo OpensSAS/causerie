@@ -38,9 +38,14 @@ pub struct UserRow {
     pub bot: bool,
     /// Compte invité : fin de validité (None : sans fin).
     pub expires_at: Option<i64>,
+    pub job_title: String,
+    pub bio: String,
+    pub status_emoji: String,
+    /// Fin du statut personnalisé (texte et emoji effacés ensuite).
+    pub status_until: Option<i64>,
 }
 
-pub const USER_COLS: &str = "id, username, display_name, role, disabled, created_at, avatar, status, status_text, email, bot, expires_at";
+pub const USER_COLS: &str = "id, username, display_name, role, disabled, created_at, avatar, status, status_text, email, bot, expires_at, job_title, bio, status_emoji, status_until";
 
 /// Présence affichée : offline | online | away | busy.
 /// « auto » devient « absent » quand toutes les fenêtres ouvertes sont inactives.
@@ -57,6 +62,8 @@ pub async fn presence(state: &AppState, user_id: i64, status: &str) -> &'static 
 }
 
 pub async fn public_user(state: &AppState, u: &UserRow) -> Value {
+    // Statut personnalisé échu : plus affiché (effacé en base par la tâche périodique).
+    let expired = u.status_until.is_some_and(|t| t <= crate::state::now_ms());
     json!({
         "id": u.id,
         "username": u.username,
@@ -65,7 +72,11 @@ pub async fn public_user(state: &AppState, u: &UserRow) -> Value {
         "online": state.hub.is_online(u.id).await,
         "presence": presence(state, u.id, &u.status).await,
         "status": u.status,
-        "statusText": u.status_text,
+        "statusText": if expired { "" } else { &u.status_text },
+        "statusEmoji": if expired { "" } else { &u.status_emoji },
+        "statusUntil": if expired { None } else { u.status_until },
+        "jobTitle": u.job_title,
+        "bio": u.bio,
         "avatarUrl": u.avatar.as_ref().map(|a| format!("/api/avatars/{a}")),
         "bot": u.bot,
     })
@@ -97,10 +108,16 @@ pub struct RoomRow {
     pub team_id: Option<i64>,
     /// Rejoint automatiquement par les membres de l'équipe.
     pub auto_join: bool,
+    /// Discussion : salon d'origine.
+    pub parent_id: Option<i64>,
+    /// Discussion : nom libre affiché.
+    pub title: Option<String>,
+    /// Durée de conservation propre (jours ; None : règle générale ; 0 : sans limite).
+    pub retention_days: Option<i32>,
 }
 
 pub async fn get_room(state: &AppState, id: i64) -> AppResult<Option<RoomRow>> {
-    Ok(sqlx::query_as("SELECT id, type, name, topic, created_by, created_at, read_only, archived, is_team, team_id, auto_join FROM rooms WHERE id = ?")
+    Ok(sqlx::query_as("SELECT id, type, name, topic, created_by, created_at, read_only, archived, is_team, team_id, auto_join, parent_id, title, retention_days FROM rooms WHERE id = ?")
         .bind(id)
         .fetch_optional(&state.db)
         .await?)
@@ -167,6 +184,20 @@ pub async fn room_for_user(state: &AppState, room_id: i64, user_id: i64) -> AppR
         Some(t) => sqlx::query_scalar("SELECT name FROM rooms WHERE id = ?").bind(t).fetch_optional(&state.db).await?.flatten(),
         None => None,
     };
+    // Discussion : nom du salon d'origine (pour un message direct, ses participants).
+    let parent_name: Option<String> = match room.parent_id {
+        Some(p) => sqlx::query_scalar(
+            "SELECT COALESCE(r.name, (SELECT GROUP_CONCAT(u.display_name ORDER BY u.display_name SEPARATOR ', ')
+               FROM room_members m JOIN users u ON u.id = m.user_id WHERE m.room_id = r.id AND m.user_id <> ?))
+             FROM rooms r WHERE r.id = ?",
+        )
+        .bind(user_id)
+        .bind(p)
+        .fetch_optional(&state.db)
+        .await?
+        .flatten(),
+        None => None,
+    };
     let member_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM room_members WHERE room_id = ?")
         .bind(room_id)
         .fetch_one(&state.db)
@@ -175,7 +206,7 @@ pub async fn room_for_user(state: &AppState, room_id: i64, user_id: i64) -> AppR
     // Message direct : dmUser pour une conversation à deux, dmUsers pour toutes.
     let mut dm_user = Value::Null;
     let mut dm_users = Vec::new();
-    let mut name = room.name.clone().map(Value::String).unwrap_or(Value::Null);
+    let mut name = room.title.clone().or_else(|| room.name.clone()).map(Value::String).unwrap_or(Value::Null);
     if room.kind == "dm" {
         let mut others: Vec<UserRow> = sqlx::query_as(&format!(
             "SELECT {} FROM room_members rm JOIN users u ON u.id = rm.user_id
@@ -209,6 +240,9 @@ pub async fn room_for_user(state: &AppState, room_id: i64, user_id: i64) -> AppR
         "readOnly": room.read_only,
         "archived": room.archived,
         "isTeam": room.is_team,
+        "parentId": room.parent_id,
+        "retentionDays": room.retention_days,
+        "parentName": parent_name,
         "teamId": room.team_id,
         "teamName": team_name,
         "autoJoin": room.auto_join,
@@ -254,12 +288,16 @@ pub struct MessageRow {
     pub pinned_by: Option<i64>,
     /// Message publié par un webhook : nom affiché (pas d'utilisateur).
     pub bot_name: Option<String>,
+    /// Message qui annonce une discussion.
+    pub discussion_id: Option<i64>,
+    /// Message qui annonce un appel vidéo (nom de la salle Jitsi).
+    pub call_room: Option<String>,
 }
 
-pub const MESSAGE_COLS: &str = "id, room_id, user_id, parent_id, body, created_at, edited_at, quoted_id, pinned_at, pinned_by, bot_name";
+pub const MESSAGE_COLS: &str = "id, room_id, user_id, parent_id, body, created_at, edited_at, quoted_id, pinned_at, pinned_by, bot_name, discussion_id, call_room";
 /// Mêmes colonnes, préfixées par l'alias `m`.
 pub const MESSAGE_COLS_M: &str =
-    "m.id, m.room_id, m.user_id, m.parent_id, m.body, m.created_at, m.edited_at, m.quoted_id, m.pinned_at, m.pinned_by, m.bot_name";
+    "m.id, m.room_id, m.user_id, m.parent_id, m.body, m.created_at, m.edited_at, m.quoted_id, m.pinned_at, m.pinned_by, m.bot_name, m.discussion_id, m.call_room";
 
 pub async fn get_message(state: &AppState, id: i64) -> AppResult<Option<MessageRow>> {
     Ok(sqlx::query_as(&format!("SELECT {MESSAGE_COLS} FROM messages WHERE id = ?"))
@@ -291,7 +329,7 @@ pub fn sign_file(state: &AppState, id: i64, exp: i64) -> String {
     hex::encode(&mac.finalize().into_bytes()[..16])
 }
 
-fn percent_encode(s: &str) -> String {
+pub fn percent_encode(s: &str) -> String {
     let mut out = String::new();
     for b in s.bytes() {
         if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) {
@@ -421,6 +459,26 @@ pub async fn hydrate_messages(state: &AppState, rows: &[MessageRow]) -> AppResul
 
     let mut polls = crate::routes::polls::for_messages(state, &ids).await?;
 
+    // Cartes de discussion : nom, nombre de messages, dernière activité.
+    let disc_ids: Vec<i64> = rows.iter().filter_map(|r| r.discussion_id).collect();
+    let mut discussions: HashMap<i64, Value> = HashMap::new();
+    if !disc_ids.is_empty() {
+        let found: Vec<(i64, Option<String>, i64, Option<i64>)> = bind_all(
+            sqlx::query_as(&format!(
+                "SELECT r.id, r.title, (SELECT COUNT(*) FROM messages m WHERE m.room_id = r.id),
+                        (SELECT MAX(m.created_at) FROM messages m WHERE m.room_id = r.id)
+                 FROM rooms r WHERE r.id IN ({})",
+                placeholders(disc_ids.len())
+            )),
+            &disc_ids,
+        )
+        .fetch_all(&state.db)
+        .await?;
+        for (id, title, count, last) in found {
+            discussions.insert(id, json!({ "id": id, "name": title, "messageCount": count, "lastAt": last }));
+        }
+    }
+
     Ok(rows
         .iter()
         .map(|r| {
@@ -449,6 +507,8 @@ pub async fn hydrate_messages(state: &AppState, rows: &[MessageRow]) -> AppResul
                     })),
                 "pinnedAt": r.pinned_at,
                 "pinnedBy": r.pinned_by,
+                "discussion": r.discussion_id.and_then(|d| discussions.get(&d).cloned()),
+                "call": r.call_room.as_ref().map(|c| json!({ "messageId": r.id, "audio": c.ends_with("#audio") })),
             })
         })
         .collect())

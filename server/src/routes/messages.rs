@@ -160,6 +160,12 @@ pub struct NewMessage {
 pub async fn create(State(state): State<AppState>, user: AuthUser, Path(room_id): Path<i64>, body: Bytes) -> AppResult<Response> {
     let input: NewMessage = parse(&body)?;
     let (room, member) = require_member(&state, room_id, user.id).await?;
+    if mentions_everyone(&input.body) {
+        super::roles::require(&user, "mention-all")?;
+    }
+    if !input.attachment_ids.is_empty() {
+        super::roles::require(&user, "upload-files")?;
+    }
     check_can_post(&user, &room, &member, input.parent_id.is_some())?;
     let attachment_ids: Vec<i64> = input.attachment_ids.into_iter().take(10).collect();
     let message = publish(
@@ -197,6 +203,7 @@ pub async fn edit(State(state): State<AppState>, user: AuthUser, Path(id): Path<
     if msg.user_id != Some(user.id) {
         fail!(forbidden, "Vous ne pouvez modifier que vos propres messages");
     }
+    super::roles::require(&user, "edit-own-messages")?;
     let text = input.body.trim().to_string();
     if text.chars().count() > MAX_BODY_CHARS {
         fail!(bad_request, "Message trop long");
@@ -265,8 +272,12 @@ pub async fn history(State(state): State<AppState>, user: AuthUser, Path(id): Pa
 pub async fn remove(State(state): State<AppState>, user: AuthUser, Path(id): Path<i64>) -> AppResult<Json<Value>> {
     let Some(msg) = get_message(&state, id).await? else { fail!(not_found, "Message introuvable") };
     let (room, member) = require_member(&state, msg.room_id, user.id).await?;
-    if msg.user_id != Some(user.id) && !can_moderate(&user, &room, &member) {
+    let moderator = can_moderate(&user, &room, &member);
+    if msg.user_id != Some(user.id) && !moderator {
         fail!(forbidden, "Suppression non autorisée");
+    }
+    if !moderator {
+        super::roles::require(&user, "delete-own-messages")?;
     }
     let files: Vec<String> = sqlx::query_scalar(
         "SELECT stored_name FROM attachments
@@ -304,10 +315,17 @@ pub struct React {
 
 pub async fn react(State(state): State<AppState>, user: AuthUser, Path(id): Path<i64>, body: Bytes) -> AppResult<Json<Value>> {
     let input: React = parse(&body)?;
+    super::roles::require(&user, "react")?;
     let Some(msg) = get_message(&state, id).await? else { fail!(not_found, "Message introuvable") };
     require_member(&state, msg.room_id, user.id).await?;
     let emoji = input.emoji;
-    if emoji.is_empty() || emoji.chars().count() > 16 || emoji.chars().any(char::is_whitespace) {
+    // Emoji Unicode, ou emoji personnalisé « :nom: ».
+    let custom = emoji.len() <= 42
+        && emoji.starts_with(':')
+        && emoji.ends_with(':')
+        && emoji.len() >= 4
+        && emoji[1..emoji.len() - 1].bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-');
+    if emoji.is_empty() || (!custom && emoji.chars().count() > 16) || emoji.chars().any(char::is_whitespace) {
         fail!(bad_request, "Réaction invalide");
     }
     let removed = sqlx::query("DELETE FROM reactions WHERE message_id = ? AND user_id = ? AND emoji = ?")
@@ -421,4 +439,11 @@ pub async fn search(State(state): State<AppState>, user: AuthUser, Query(q): Que
     }
     let rows = query.fetch_all(&state.db).await?;
     Ok(Json(json!({ "results": hydrate_messages(&state, &rows).await? })))
+}
+
+/// Le texte mentionne tout le canal (@all, @here, @tous), comme pour les notifications.
+pub fn mentions_everyone(text: &str) -> bool {
+    MENTION_RE
+        .captures_iter(text)
+        .any(|cap| matches!(cap[1].trim_end_matches('.').to_lowercase().as_str(), "all" | "here" | "tous"))
 }

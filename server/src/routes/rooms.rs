@@ -48,7 +48,7 @@ pub async fn list(State(state): State<AppState>, user: AuthUser) -> AppResult<Js
 
 pub async fn browse(State(state): State<AppState>, user: AuthUser) -> AppResult<Json<Value>> {
     // Les invités ne parcourent pas l'annuaire des canaux.
-    if user.is_guest() {
+    if user.is_guest() || !super::roles::has(&user, "browse-directory") {
         return Ok(Json(json!({ "rooms": [] })));
     }
     let rows: Vec<(i64, String, String, i64, i64, bool, Option<String>)> = sqlx::query_as(
@@ -56,7 +56,7 @@ pub async fn browse(State(state): State<AppState>, user: AuthUser) -> AppResult<
                 (SELECT COUNT(*) FROM room_members m WHERE m.room_id = r.id),
                 (SELECT COUNT(*) FROM room_members m WHERE m.room_id = r.id AND m.user_id = ?),
                 r.is_team, t.name
-         FROM rooms r LEFT JOIN rooms t ON t.id = r.team_id WHERE r.type = 'public' ORDER BY r.name",
+         FROM rooms r LEFT JOIN rooms t ON t.id = r.team_id WHERE r.type = 'public' AND r.parent_id IS NULL ORDER BY r.name",
     )
     .bind(user.id)
     .fetch_all(&state.db)
@@ -105,6 +105,7 @@ pub async fn create(State(state): State<AppState>, user: AuthUser, body: Bytes) 
     if input.kind != "public" && input.kind != "private" {
         fail!(bad_request, "Type de salon invalide");
     }
+    super::roles::require(&user, if input.team { "create-team" } else if input.kind == "public" { "create-channel" } else { "create-private" })?;
     let name = clean_room_name(&input.name)?;
     if name_taken(&state, &name, None).await? {
         fail!(conflict, "Un salon porte déjà ce nom");
@@ -180,6 +181,7 @@ const MAX_DM_MEMBERS: usize = 10;
 /// Les mêmes participants retrouvent toujours la même conversation.
 pub async fn open_dm(State(state): State<AppState>, user: AuthUser, body: Bytes) -> AppResult<Json<Value>> {
     let input: OpenDm = parse(&body)?;
+    super::roles::require(&user, "start-dm")?;
     let mut ids: Vec<i64> = input.user_ids.into_iter().chain(input.user_id).chain([user.id]).collect();
     ids.sort_unstable();
     ids.dedup();
@@ -258,6 +260,8 @@ pub struct UpdateRoom {
     topic: Option<String>,
     read_only: Option<bool>,
     archived: Option<bool>,
+    /// Rétention (administrateurs) : jours ; 0 garde tout ; -1 revient à la règle générale.
+    retention_days: Option<i32>,
 }
 
 pub async fn update(State(state): State<AppState>, user: AuthUser, Path(id): Path<i64>, body: Bytes) -> AppResult<Json<Value>> {
@@ -269,6 +273,16 @@ pub async fn update(State(state): State<AppState>, user: AuthUser, Path(id): Pat
     let manager = can_manage(&user, &room, &member);
     if (input.name.is_some() || input.read_only.is_some() || input.archived.is_some()) && !manager {
         fail!(forbidden, "Seuls le propriétaire et les admins peuvent renommer, archiver ou passer en annonces");
+    }
+    if let Some(days) = input.retention_days {
+        if user.role != "admin" {
+            fail!(forbidden, "Seuls les administrateurs règlent la conservation des messages");
+        }
+        if !(-1..=36_500).contains(&days) {
+            fail!(bad_request, "Durée invalide");
+        }
+        let v = if days < 0 { None } else { Some(days) };
+        sqlx::query("UPDATE rooms SET retention_days = ? WHERE id = ?").bind(v).bind(id).execute(&state.db).await?;
     }
     if let Some(v) = input.read_only {
         sqlx::query("UPDATE rooms SET read_only = ? WHERE id = ?").bind(v).bind(id).execute(&state.db).await?;
@@ -316,6 +330,10 @@ pub async fn join(State(state): State<AppState>, user: AuthUser, Path(id): Path<
     let room = get_room(&state, id).await?;
     if !room.as_ref().is_some_and(|r| r.kind == "public") {
         fail!(not_found, "Salon introuvable");
+    }
+    // Discussion publique : ouverte aux membres du salon d'origine.
+    if let Some(parent) = room.as_ref().and_then(|r| r.parent_id) {
+        require_member(&state, parent, user.id).await?;
     }
     let mut conn = state.db.acquire().await?;
     add_member(&mut conn, id, user.id, "member").await?;

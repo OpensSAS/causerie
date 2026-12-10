@@ -1,6 +1,6 @@
 <script setup>
 import { computed } from 'vue';
-import { state, setPanel, postBlockedReason, setFavorite, attempt, openRoom } from '../store.js';
+import { state, setPanel, postBlockedReason, setFavorite, attempt, openRoom, joinRoom, openProfile, startCall, can } from '../store.js';
 import { roomIcon } from '../format.js';
 import Avatar from './Avatar.vue';
 import Icon from './Icon.vue';
@@ -8,6 +8,7 @@ import MessageList from './MessageList.vue';
 import Composer from './Composer.vue';
 import TypingLine from './TypingLine.vue';
 import HomeView from './HomeView.vue';
+import DirectoryView from './DirectoryView.vue';
 
 const emit = defineEmits(['modal', 'menu']);
 
@@ -30,20 +31,33 @@ const lastOwnMessageId = computed(() => {
 
 const togglePanel = (type, extra = {}) => setPanel(state.panel?.type === type ? null : { type, ...extra });
 const blocked = computed(() => postBlockedReason(room.value));
+/** Discussion : revenir au salon d'origine (le rejoindre s'il est public et pas encore rejoint). */
+async function openParent() {
+  const id = room.value.parentId;
+  if (state.rooms[id]) return openRoom(id);
+  await attempt(() => joinRoom(id));
+}
 </script>
 
 <template>
-  <HomeView v-if="!room" @menu="emit('menu')" @modal="emit('modal', $event)" />
+  <DirectoryView v-if="state.directory" @menu="emit('menu')" />
+  <HomeView v-else-if="!room" @menu="emit('menu')" @modal="emit('modal', $event)" />
   <main v-else class="room">
     <header class="room-head">
       <button class="icon-btn mobile-only" @click="emit('menu')"><Icon name="menu" /></button>
       <div class="room-title">
-        <Avatar v-if="peer" :user="peer" :size="28" :online="!!peer.online" />
+        <button v-if="peer" class="avatar-btn" :aria-label="`Profil de ${peer.displayName}`" @click="openProfile(peer.id, $event)">
+          <Avatar :user="peer" :size="28" :online="!!peer.online" />
+        </button>
         <Icon v-else :name="isGroup ? 'users' : roomIcon(room)" :size="20" />
         <div>
           <h2>{{ room.name }}</h2>
           <small v-if="peer">{{ peerLine }}</small>
           <small v-else-if="isGroup">{{ room.memberCount }} participants</small>
+          <small v-else-if="room.parentId" class="team-crumb">
+            <button class="link" @click="openParent"><Icon :name="room.parentName && !state.rooms[room.parentId]?.dmUser ? 'hash' : 'users'" :size="12" /> {{ room.parentName ?? 'Salon d’origine' }}</button>
+            <template v-if="room.topic"> · {{ room.topic }}</template>
+          </small>
           <small v-else-if="room.teamId" class="team-crumb">
             <button class="link" @click="state.rooms[room.teamId] ? openRoom(room.teamId) : null"><Icon name="team" :size="12" /> {{ room.teamName }}</button>
             <template v-if="room.topic"> · {{ room.topic }}</template>
@@ -63,7 +77,14 @@ const blocked = computed(() => postBlockedReason(room.value));
         <button v-if="room.isTeam" class="icon-btn" :class="{ active: state.panel?.type === 'team' }" title="Canaux de l'équipe" @click="togglePanel('team')">
           <Icon name="hash" /> <span class="count">Canaux</span>
         </button>
-        <button v-if="room.type !== 'dm' || isGroup" class="icon-btn" :class="{ active: state.panel?.type === 'members' }" title="Membres" @click="togglePanel('members')">
+        <template v-if="state.calls.enabled && !blocked">
+          <button class="icon-btn" title="Lancer un appel audio" @click="attempt(() => startCall(room.id, 'audio'))"><Icon name="phone" /></button>
+          <button class="icon-btn" title="Lancer un appel vidéo" @click="attempt(() => startCall(room.id, 'video'))"><Icon name="video" /></button>
+        </template>
+        <button v-if="!room.parentId && state.me.role !== 'guest' && can('create-discussion')" class="icon-btn" :class="{ active: state.panel?.type === 'discussions' }" title="Discussions" @click="togglePanel('discussions')">
+          <Icon name="discussion" />
+        </button>
+        <button v-if="room.type !== 'dm' || isGroup || room.parentId" class="icon-btn" :class="{ active: state.panel?.type === 'members' }" title="Membres" @click="togglePanel('members')">
           <Icon name="users" /> <span class="count">{{ room.memberCount }}</span>
         </button>
         <button class="icon-btn" :class="{ active: state.panel?.type === 'files' }" title="Fichiers partagés" @click="togglePanel('files')">

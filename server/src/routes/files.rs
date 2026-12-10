@@ -44,6 +44,7 @@ fn clean_filename(name: &str) -> String {
 }
 
 pub async fn upload(State(state): State<AppState>, user: AuthUser, mut multipart: Multipart) -> AppResult<Response> {
+    super::roles::require(&user, "upload-files")?;
     let dir = upload_dir(&state);
     let max = state.config.max_upload_bytes;
     let mut out: Vec<Value> = Vec::new();

@@ -1,6 +1,13 @@
 pub mod account;
 pub mod avatars;
 mod branding;
+mod discussions;
+mod emojis;
+mod twofactor;
+mod calls;
+pub mod roles;
+pub mod retention;
+pub mod audit;
 pub mod groups;
 mod teams;
 pub mod files;
@@ -120,6 +127,27 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/rooms/{id}/unread", post(rooms::mark_unread))
         .route("/rooms/{id}/notify", post(rooms::set_notify))
         .route("/rooms/{id}/favorite", post(rooms::set_favorite))
+        .route("/emojis", get(emojis::list))
+        .route("/emojis/files/{file}", get(emojis::file))
+        .route("/admin/emojis", post(emojis::create))
+        .route("/admin/emojis/{id}", delete(emojis::remove))
+        .route("/admin/audit", get(audit::list))
+        .route("/roles", get(roles::public_list))
+        .route("/calls/config", get(calls::config))
+        .route("/admin/calls", get(calls::admin_get).put(calls::admin_save))
+        .route("/rooms/{id}/call", post(calls::start))
+        .route("/messages/{id}/call/join", post(calls::join))
+        .route("/admin/roles", get(roles::admin_list).post(roles::create))
+        .route("/admin/roles/{name}", patch(roles::update).delete(roles::remove))
+        .route("/admin/retention", get(retention::get_settings).put(retention::save_settings))
+        .route("/admin/retention/run", post(retention::run_now))
+        .route("/me/2fa", get(twofactor::status))
+        .route("/me/2fa/setup", post(twofactor::setup))
+        .route("/me/2fa/enable", post(twofactor::enable))
+        .route("/me/2fa/disable", post(twofactor::disable))
+        .route("/me/2fa/recovery", post(twofactor::new_recovery))
+        .route("/admin/users/{id}/2fa", delete(twofactor::admin_reset))
+        .route("/rooms/{id}/discussions", get(discussions::list).post(discussions::create))
         .route("/teams/{id}/rooms", get(teams::rooms))
         .route("/teams/{id}/rooms/{room_id}", patch(teams::update_room))
         .route("/admin/groups", get(groups::list).post(groups::create))
@@ -158,7 +186,37 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/files/{id}/{name}", get(files::download))
         .fallback(|| async { AppError::not_found("Route inconnue") })
         .layer(DefaultBodyLimit::max(256 * 1024))
+        .layer(middleware::from_fn_with_state(state.clone(), audit_admin))
         .layer(middleware::from_fn_with_state(state, check_origin))
+}
+
+/// Journal d'audit : toute modification réussie sous /admin est consignée (méthode, chemin, auteur).
+/// Le corps de la requête n'est jamais enregistré : il peut contenir des mots de passe ou des secrets.
+async fn audit_admin(
+    axum::extract::State(state): axum::extract::State<AppState>,
+    req: axum::extract::Request,
+    next: middleware::Next,
+) -> axum::response::Response {
+    let method = req.method().clone();
+    let path = req.uri().path().to_string();
+    let watched = method != axum::http::Method::GET && path.starts_with("/admin/") && !path.starts_with("/admin/audit");
+    let token = if watched {
+        crate::auth::bearer_token(req.headers()).or_else(|| crate::auth::cookie_token(req.headers()))
+    } else {
+        None
+    };
+    let res = next.run(req).await;
+    if watched && res.status().is_success() {
+        let user = match token {
+            Some(t) => crate::auth::user_from_token(&state, &t).await.ok().flatten(),
+            None => None,
+        };
+        if let Some(user) = user {
+            let action = format!("{} {}", method, path.trim_start_matches("/admin/"));
+            audit::log(&state, user.id, &action, "", json!({})).await;
+        }
+    }
+    res
 }
 
 /* ---------------------------------------------------------------- */

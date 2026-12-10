@@ -157,6 +157,7 @@ pub struct CreatePoll {
 /// POST /api/rooms/{id}/polls
 pub async fn create(State(state): State<AppState>, user: AuthUser, Path(room_id): Path<i64>, body: Bytes) -> AppResult<Response> {
     let input: CreatePoll = parse(&body)?;
+    super::roles::require(&user, "create-polls")?;
     let (room, member) = require_member(&state, room_id, user.id).await?;
     check_can_post(&user, &room, &member, input.parent_id.is_some())?;
     let question = input.question.trim();

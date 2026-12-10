@@ -12,6 +12,11 @@ import AdminMail from './AdminMail.vue';
 import AdminBackup from './AdminBackup.vue';
 import AdminBranding from './AdminBranding.vue';
 import AdminGroups from './AdminGroups.vue';
+import AdminRoles from './AdminRoles.vue';
+import AdminAudit from './AdminAudit.vue';
+import AdminEmojis from './AdminEmojis.vue';
+import AdminRetention from './AdminRetention.vue';
+import AdminCalls from './AdminCalls.vue';
 
 /** Page de réglages plein écran : menu des sections à gauche, contenu à droite. */
 const props = defineProps({ section: String });
@@ -21,17 +26,22 @@ const ACCOUNT = [
   { id: 'profil', label: 'Profil', icon: 'user', hint: 'Photo, nom, statut et adresse email.' },
   { id: 'affichage', label: 'Affichage', icon: 'monitor', hint: 'Thème, taille du texte, accusés de lecture.' },
   { id: 'notifications', label: 'Notifications', icon: 'bell', hint: 'Alertes sur cet appareil et rattrapage par email.' },
-  { id: 'securite', label: 'Sécurité', icon: 'lock', hint: 'Mot de passe.' },
+  { id: 'securite', label: 'Sécurité', icon: 'lock', hint: 'Mot de passe et double authentification.' },
   { id: 'assistants', label: 'Assistants IA', icon: 'bot', hint: 'Relier un assistant compatible MCP à votre compte.' },
 ];
 const ADMIN = [
   { id: 'comptes', label: 'Comptes', icon: 'users', hint: 'Créer, désactiver, changer le rôle des comptes.', component: AdminUsers },
+  { id: 'roles', label: 'Rôles et permissions', icon: 'shield', hint: 'Ce que chaque rôle a le droit de faire.', component: AdminRoles },
   { id: 'groupes', label: 'Groupes', icon: 'team', hint: "Groupes de personnes, synchronisés avec le SSO, et les canaux qu'ils ouvrent.", component: AdminGroups },
   { id: 'invitations', label: 'Invitations', icon: 'link', hint: 'Liens d\'inscription et invitations par email.', component: AdminInvites },
   { id: 'webhooks', label: 'Webhooks', icon: 'code', hint: 'Faire écrire d\'autres outils dans un canal.', component: AdminWebhooks },
   { id: 'bots', label: 'Bots et commandes', icon: 'bot', hint: 'Comptes de bot et commandes « / ».', component: AdminBots },
+  { id: 'visio', label: 'Appels et visio', icon: 'video', hint: 'Serveur Jitsi pour les appels audio et vidéo.', component: AdminCalls },
+  { id: 'emoji', label: 'Emoji', icon: 'smile', hint: 'Emoji personnalisés, utilisables avec :nom:.', component: AdminEmojis },
   { id: 'sso', label: 'SSO', icon: 'key', hint: 'Connexion par un fournisseur d\'identité.', component: AdminSso },
   { id: 'emails', label: 'Emails', icon: 'mail', hint: 'Envoi des invitations, réinitialisations et rattrapages.', component: AdminMail },
+  { id: 'retention', label: 'Conservation', icon: 'clock', hint: 'Suppression automatique des anciens messages.', component: AdminRetention },
+  { id: 'audit', label: "Journal d'audit", icon: 'listOrdered', hint: "Qui a fait quoi en administration et sur la sécurité des comptes.", component: AdminAudit },
   { id: 'sauvegarde', label: 'Sauvegarde', icon: 'download', hint: 'Sauvegarde, restauration, export et import Rocket.Chat.', component: AdminBackup },
 ];
 const BRANDING = [
@@ -89,7 +99,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
           <h1>{{ current.label }}</h1>
           <p class="muted">{{ current.hint }}</p>
         </header>
-        <component :is="current.component" v-if="current.component" :key="current.id" v-bind="current.props ?? {}" />
+        <component :is="current.component" v-if="current.component" :key="current.id" v-bind="current.props ?? {}" @close="emit('close')" />
         <AccountSettings v-else :section="current.id" />
       </div>
     </main>

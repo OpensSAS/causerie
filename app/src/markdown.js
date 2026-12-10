@@ -6,6 +6,7 @@ const esc = (s) =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 
 import { highlight } from './highlight.js';
+import { customEmoji } from './custom-emoji.js';
 
 export function renderMarkdown(text, myUsername = '') {
   const slots = [];
@@ -25,6 +26,10 @@ export function renderMarkdown(text, myUsername = '') {
     const clean = trail ? url.slice(0, -trail.length) : url;
     return keep(`<a href="${esc(clean)}" target="_blank" rel="noopener noreferrer">${esc(clean)}</a>`) + trail;
   });
+
+  // Emoji personnalisés :nom:
+  s = s.replace(/:([a-z0-9_-]{2,40}):/g, (all, name) =>
+    (customEmoji[name] ? keep(`<img class="custom-emoji" src="${esc(customEmoji[name])}" alt=":${name}:" title=":${name}:" />`) : all));
 
   s = esc(s);
 
@@ -88,6 +93,8 @@ export function renderMarkdown(text, myUsername = '') {
 }
 
 export function isEmojiOnly(text) {
-  const t = text.trim();
+  // Emoji personnalisés seuls : affichés en grand aussi.
+  const withoutCustom = text.replace(/:([a-z0-9_-]{2,40}):/g, (all, name) => (customEmoji[name] ? '😀' : all));
+  const t = withoutCustom.trim();
   return t.length > 0 && t.length <= 12 && /^(\p{Extended_Pictographic}|\p{Emoji_Component}|\s|‍|️)+$/u.test(t) && !/^[\d#*\s]+$/.test(t);
 }

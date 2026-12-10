@@ -21,7 +21,17 @@ function setExpiry(u, value) {
 const form = reactive(blank());
 
 const load = () => api.get('/admin/users').then((r) => (users.value = r.users)).catch((e) => toast(e.message));
-onMounted(load);
+// Rôles : Administrateur, Utilisateur, Invité et les rôles personnalisés.
+const roles = ref([{ name: 'user', label: 'Utilisateur' }, { name: 'guest', label: 'Invité' }, { name: 'admin', label: 'Administrateur' }]);
+onMounted(() => {
+  load();
+  api.get('/roles').then((r) => (roles.value = r.roles)).catch(() => {});
+});
+async function reset2fa(u) {
+  if (!confirm(`Désactiver la double authentification de ${u.displayName} ? (téléphone perdu, par exemple)`)) return;
+  await attempt(() => api.del(`/admin/users/${u.id}/2fa`));
+  load();
+}
 
 async function patch(id, data) {
   await attempt(() => api.patch(`/admin/users/${id}`, data));
@@ -55,10 +65,8 @@ function resetPassword(u) {
     <input v-model="form.displayName" placeholder="Nom affiché" />
     <input v-model="form.email" type="email" placeholder="Email (facultatif, pour le SSO)" />
     <input v-model="form.password" placeholder="Mot de passe (8+)" type="password" autocomplete="new-password" minlength="8" required />
-    <select v-model="form.role">
-      <option value="user">Utilisateur</option>
-      <option value="guest">Invité</option>
-      <option value="admin">Administrateur</option>
+    <select v-model="form.role" aria-label="Rôle">
+      <option v-for="r in roles" :key="r.name" :value="r.name">{{ r.label }}</option>
     </select>
     <select v-if="form.role === 'guest'" v-model.number="form.guestDays" title="Durée du compte invité">
       <option v-for="d in GUEST_DAYS" :key="d[0]" :value="d[0]">{{ d[0] ? `Valable ${d[1]}` : d[1] }}</option>
@@ -84,9 +92,7 @@ function resetPassword(u) {
           <td>
             <select :value="u.role" :disabled="u.id === state.me.id"
               @change="patch(u.id, $event.target.value === 'guest' ? { role: 'guest', expiresAt: Date.now() + 30 * DAY } : { role: $event.target.value })">
-              <option value="user">Utilisateur</option>
-              <option value="guest">Invité</option>
-              <option value="admin">Administrateur</option>
+              <option v-for="r in roles" :key="r.name" :value="r.name">{{ r.label }}</option>
             </select>
             <label v-if="u.role === 'guest'" class="expiry" :class="{ expired: expired(u) }" title="Fin du compte invité (vide : sans fin)">
               <span>{{ expired(u) ? "A expiré le" : "Jusqu’au" }}</span>
@@ -95,9 +101,11 @@ function resetPassword(u) {
             </label>
           </td>
           <td class="nowrap">{{ formatDateTime(u.createdAt) }}</td>
-          <td class="nowrap">{{ u.disabled ? 'Désactivé' : expired(u) ? 'Expiré' : u.online ? 'En ligne' : 'Actif' }}</td>
+          <td class="nowrap">{{ u.disabled ? 'Désactivé' : expired(u) ? 'Expiré' : u.online ? 'En ligne' : 'Actif' }}
+            <span v-if="u.twoFactor" class="tfa-badge" title="Double authentification active">2FA</span></td>
           <td class="row-actions">
             <button class="btn small" @click="resetPassword(u)">Mot de passe</button>
+            <button v-if="u.twoFactor" class="btn small" title="Désactiver la double authentification" @click="reset2fa(u)">Retirer la 2FA</button>
             <button v-if="u.id !== state.me.id" class="btn small" :class="{ danger: !u.disabled }" @click="patch(u.id, { disabled: !u.disabled })">
               {{ u.disabled ? 'Réactiver' : 'Désactiver' }}
             </button>

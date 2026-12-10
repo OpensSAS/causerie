@@ -50,7 +50,7 @@ use crate::{
 const MANIFEST: &str = "causerie-backup.json";
 const FORMAT: &str = "causerie-backup";
 /// Dossiers de DATA_DIR copiés dans l'archive.
-const FILE_DIRS: [&str; 3] = ["uploads", "avatars", "branding"];
+const FILE_DIRS: [&str; 4] = ["uploads", "avatars", "branding", "emojis"];
 /// Lignes insérées par requête lors d'une restauration.
 const BATCH: usize = 200;
 

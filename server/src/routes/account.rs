@@ -189,6 +189,9 @@ pub struct Login {
     password: String,
     #[serde(default)]
     client: Option<String>,
+    /// Code de double authentification (6 chiffres) ou code de secours.
+    #[serde(default)]
+    code: Option<String>,
 }
 
 pub async fn login(State(state): State<AppState>, body: Bytes) -> AppResult<Response> {
@@ -205,17 +208,28 @@ pub async fn login(State(state): State<AppState>, body: Bytes) -> AppResult<Resp
         let new_hash = hash_password(input.password.clone()).await?;
         sqlx::query("UPDATE users SET password_hash = ? WHERE id = ?").bind(new_hash).bind(id).execute(&state.db).await?;
     }
+    let row_id = row.clone();
     let user = match (row, valid) {
         (Some((id, _)), true) => get_user(&state, id).await?,
         _ => None,
     };
-    let Some(user) = user else { fail!(unauthorized, "Identifiant ou mot de passe incorrect") };
+    let Some(user) = user else {
+        if let Some((id, _)) = &row_id {
+            super::audit::log(&state, *id, "auth.login_failed", "", json!({})).await;
+        }
+        fail!(unauthorized, "Identifiant ou mot de passe incorrect")
+    };
     if user.disabled {
         fail!(forbidden, "Ce compte est désactivé");
     }
     if user.expires_at.is_some_and(|e| e <= now_ms()) {
         fail!(forbidden, "Ce compte invité a expiré : demandez à un administrateur de le prolonger");
     }
+    // Double authentification : sans code, on demande le code ; un mauvais code est refusé.
+    if !super::twofactor::check_login(&state, user.id, input.code.as_deref()).await? {
+        return Ok(Json(json!({ "twoFactor": true })).into_response());
+    }
+    super::audit::log(&state, user.id, "auth.login", "", json!({})).await;
     session_response(&state, &user, input.client.as_deref() == Some("app"), StatusCode::OK).await
 }
 
@@ -262,6 +276,8 @@ async fn me_private(state: &AppState, id: i64) -> AppResult<Value> {
     // Compte créé par SSO : pas de mot de passe à changer.
     let hash: String = sqlx::query_scalar("SELECT password_hash FROM users WHERE id = ?").bind(id).fetch_one(&state.db).await?;
     me["hasPassword"] = json!(hash.starts_with('$'));
+    let role = me["role"].as_str().unwrap_or("user").to_string();
+    me["permissions"] = json!(super::roles::of_role(&role));
     Ok(me)
 }
 
@@ -277,6 +293,11 @@ pub struct UpdateMe {
     new_password: Option<String>,
     status: Option<String>,
     status_text: Option<String>,
+    status_emoji: Option<String>,
+    /// Fin du statut personnalisé ; 0 ou absent avec statusText : sans fin.
+    status_until: Option<i64>,
+    job_title: Option<String>,
+    bio: Option<String>,
     prefs: Option<PrefsInput>,
 }
 
@@ -311,7 +332,26 @@ pub async fn update_me(State(state): State<AppState>, user: AuthUser, body: Byte
     }
     if let Some(text) = &input.status_text {
         let text = trimmed(text, 100, "Message de statut")?;
-        sqlx::query("UPDATE users SET status_text = ? WHERE id = ?").bind(text).bind(user.id).execute(&state.db).await?;
+        let emoji = trimmed(input.status_emoji.as_deref().unwrap_or(""), 64, "Emoji du statut")?;
+        let until = input.status_until.filter(|t| *t > 0 && !text.is_empty());
+        if until.is_some_and(|t| t <= crate::state::now_ms()) {
+            fail!(bad_request, "La fin du statut est déjà passée");
+        }
+        sqlx::query("UPDATE users SET status_text = ?, status_emoji = ?, status_until = ? WHERE id = ?")
+            .bind(&text)
+            .bind(if text.is_empty() { "" } else { emoji.as_str() })
+            .bind(until)
+            .bind(user.id)
+            .execute(&state.db)
+            .await?;
+    }
+    if let Some(t) = &input.job_title {
+        let t = trimmed(t, 100, "Fonction")?;
+        sqlx::query("UPDATE users SET job_title = ? WHERE id = ?").bind(t).bind(user.id).execute(&state.db).await?;
+    }
+    if let Some(b) = &input.bio {
+        let b = trimmed(b, 500, "Présentation")?;
+        sqlx::query("UPDATE users SET bio = ? WHERE id = ?").bind(b).bind(user.id).execute(&state.db).await?;
     }
     if let Some(p) = &input.prefs {
         let mut prefs = get_prefs(&state, user.id).await?;
@@ -532,9 +572,12 @@ pub async fn admin_list(State(state): State<AppState>, _admin: AdminUser) -> App
     let rows: Vec<UserRow> = sqlx::query_as(&format!("SELECT {USER_COLS} FROM users ORDER BY username"))
         .fetch_all(&state.db)
         .await?;
+    let two_factor = super::twofactor::enabled_ids(&state).await?;
     let mut users = Vec::with_capacity(rows.len());
     for u in &rows {
-        users.push(admin_json(&state, u).await);
+        let mut v = admin_json(&state, u).await;
+        v["twoFactor"] = json!(two_factor.contains(&u.id));
+        users.push(v);
     }
     Ok(Json(json!({ "users": users })))
 }
@@ -543,8 +586,7 @@ pub async fn admin_create(State(state): State<AppState>, _admin: AdminUser, body
     let input: NewUser = parse(&body)?;
     validate_new_user(&input)?;
     let role = match input.role.as_deref() {
-        Some("admin") => "admin",
-        Some("guest") => "guest",
+        Some(r) if super::roles::exists(r) => r,
         _ => "user",
     };
     let expires = if role == "guest" { check_expiry(input.expires_at)? } else { None };
@@ -596,13 +638,14 @@ pub async fn admin_update(
     }
 
     let mut kick = false;
-    if let Some(role) = input.role.as_deref().filter(|r| ["admin", "user", "guest"].contains(r)) {
+    if let Some(role) = input.role.as_deref().filter(|r| super::roles::exists(r)) {
         sqlx::query("UPDATE users SET role = ? WHERE id = ?").bind(role).bind(id).execute(&state.db).await?;
         if role != "guest" {
             sqlx::query("UPDATE users SET expires_at = NULL WHERE id = ?").bind(id).execute(&state.db).await?;
         }
         // Devenu invité : ses fenêtres ouvertes rechargent leurs droits.
-        kick |= role == "guest" && target.role != "guest";
+        // Rôle changé : ses fenêtres ouvertes rechargent leurs droits.
+        kick |= role != target.role;
     }
     if input.no_expiry || input.expires_at.is_some() {
         let at = if input.no_expiry { None } else { check_expiry(input.expires_at)? };
@@ -671,4 +714,23 @@ pub async fn unregister_device(State(state): State<AppState>, user: AuthUser, bo
         .execute(&state.db)
         .await?;
     Ok(ok())
+}
+
+/// Statuts personnalisés arrivés à leur fin : effacés, et les autres en sont prévenus.
+pub async fn expire_statuses(state: &AppState) {
+    let now = now_ms();
+    let ids: Vec<i64> = match sqlx::query_scalar("SELECT id FROM users WHERE status_until IS NOT NULL AND status_until <= ?")
+        .bind(now)
+        .fetch_all(&state.db)
+        .await
+    {
+        Ok(ids) => ids,
+        Err(e) => return tracing::warn!("fin des statuts : {e}"),
+    };
+    for id in ids {
+        let _ = sqlx::query("UPDATE users SET status_text = '', status_emoji = '', status_until = NULL WHERE id = ?").bind(id).execute(&state.db).await;
+        if let Ok(Some(u)) = get_user(state, id).await {
+            state.hub.broadcast(&json!({ "type": "user.updated", "user": public_user(state, &u).await })).await;
+        }
+    }
 }
