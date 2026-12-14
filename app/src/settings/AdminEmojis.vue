@@ -5,6 +5,7 @@ import { api, absolute } from '../api.js';
 import { state, attempt, toast } from '../store.js';
 import { setCustomEmojis } from '../custom-emoji.js';
 import { formatDateTime } from '../format.js';
+import { t } from '../i18n.js';
 
 const name = ref('');
 const file = ref(null);
@@ -31,14 +32,14 @@ async function add() {
   });
   busy.value = false;
   if (ok) {
-    toast(`:${name.value}: ajouté`, 'info');
+    toast(t(':{nom}: ajouté', { nom: name.value }), 'info');
     name.value = '';
     file.value = null;
     if (input.value) input.value.value = '';
   }
 }
 async function remove(e) {
-  if (!confirm(`Supprimer :${e.name}: ? Il s’affichera en texte dans les anciens messages.`)) return;
+  if (!confirm(t('Supprimer :{nom}: ? Il s’affichera en texte dans les anciens messages.', { nom: e.name }))) return;
   await attempt(async () => {
     state.emojis = (await api.del(`/admin/emojis/${e.id}`)).emojis;
     setCustomEmojis(state.emojis);
@@ -47,19 +48,20 @@ async function remove(e) {
 </script>
 
 <template>
-  <p class="muted small">Image PNG, JPEG, GIF (animée ou non) ou WebP, 512 Ko au plus, de préférence carrée.
-    On l’utilise en tapant <code>:nom:</code> dans un message, ou depuis le sélecteur d’emoji.</p>
+  <i18n-t keypath="Image PNG, JPEG, GIF (animée ou non) ou WebP, 512 Ko au plus, de préférence carrée. On l’utilise en tapant {code} dans un message, ou depuis le sélecteur d’emoji." tag="p" class="muted small" scope="global">
+    <template #code><code>:{{ t('nom') }}:</code></template>
+  </i18n-t>
   <form class="inline-form" @submit.prevent="add">
-    <input ref="input" type="file" accept="image/png,image/jpeg,image/gif,image/webp" aria-label="Image" @change="pick" />
-    <input v-model="name" maxlength="40" placeholder="nom (minuscules, chiffres, _ ou -)" aria-label="Nom" />
-    <button class="btn primary" :disabled="busy || !file || !name">Ajouter</button>
+    <input ref="input" type="file" accept="image/png,image/jpeg,image/gif,image/webp" :aria-label="t('Image')" @change="pick" />
+    <input v-model="name" maxlength="40" :placeholder="t('nom (minuscules, chiffres, _ ou -)')" :aria-label="t('Nom')" />
+    <button class="btn primary" :disabled="busy || !file || !name">{{ t('Ajouter') }}</button>
   </form>
-  <p v-if="!state.emojis.length" class="muted">Aucun emoji personnalisé pour l’instant.</p>
+  <p v-if="!state.emojis.length" class="muted">{{ t('Aucun emoji personnalisé pour l’instant.') }}</p>
   <ul v-else class="emoji-admin-list">
     <li v-for="e in state.emojis" :key="e.id">
       <img :src="absolute(e.url)" :alt="e.name" />
       <span><code>:{{ e.name }}:</code><small class="muted">{{ e.createdBy ?? '' }} · {{ formatDateTime(e.createdAt) }}</small></span>
-      <button class="link danger" @click="remove(e)">Supprimer</button>
+      <button class="link danger" @click="remove(e)">{{ t('Supprimer') }}</button>
     </li>
   </ul>
 </template>

@@ -4,15 +4,16 @@
  */
 import { reactive } from 'vue';
 import { api, absolute } from './api.js';
+import { t } from './i18n.js';
 
 export const DEFAULT_COLORS = { brand: '#1f7a8c', accent: '#f2a541', sidebarBg: '#1d2b36', sidebarText: '#c9d4dc' };
 
 export const FONTS = [
-  { id: 'system', label: 'Système', stack: "system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" },
-  { id: 'humanist', label: 'Humaniste', stack: "'Segoe UI', 'Gill Sans', 'Trebuchet MS', Candara, Optima, sans-serif" },
-  { id: 'geometric', label: 'Géométrique', stack: "Avenir, 'Century Gothic', Montserrat, Futura, 'Trebuchet MS', sans-serif" },
-  { id: 'rounded', label: 'Arrondie', stack: "ui-rounded, 'SF Pro Rounded', 'Arial Rounded MT Bold', Nunito, Quicksand, sans-serif" },
-  { id: 'serif', label: 'Avec empattements', stack: "Charter, 'Bitstream Charter', Cambria, Georgia, 'Times New Roman', serif" },
+  { id: 'system', label: t('Système'), stack: "system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" },
+  { id: 'humanist', label: t('Humaniste'), stack: "'Segoe UI', 'Gill Sans', 'Trebuchet MS', Candara, Optima, sans-serif" },
+  { id: 'geometric', label: t('Géométrique'), stack: "Avenir, 'Century Gothic', Montserrat, Futura, 'Trebuchet MS', sans-serif" },
+  { id: 'rounded', label: t('Arrondie'), stack: "ui-rounded, 'SF Pro Rounded', 'Arial Rounded MT Bold', Nunito, Quicksand, sans-serif" },
+  { id: 'serif', label: t('Avec empattements'), stack: "Charter, 'Bitstream Charter', Cambria, Georgia, 'Times New Roman', serif" },
 ];
 
 export const branding = reactive({ siteName: 'Causerie', colors: { ...DEFAULT_COLORS }, font: 'system', login: {}, loaded: false });

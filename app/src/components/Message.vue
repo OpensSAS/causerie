@@ -17,6 +17,7 @@ import Emoji from './Emoji.vue';
 import LinkPreview from './LinkPreview.vue';
 import HistoryModal from '../modals/HistoryModal.vue';
 import RichEditor from './RichEditor.vue';
+import { t } from '../i18n.js';
 
 const props = defineProps({
   message: Object,
@@ -39,7 +40,7 @@ const reminder = computed(() => state.scheduled.reminders.find((r) => r.messageI
 async function remind(at) {
   reminding.value = false;
   if (await attempt(async () => { await setReminder(props.message.id, at); return true; })) {
-    toast(`Rappel prévu le ${formatDateTime(at)}`, 'info');
+    toast(t('Rappel prévu le {date}', { date: formatDateTime(at) }), 'info');
   }
 }
 const more = ref(false);
@@ -88,7 +89,7 @@ function menu(fn) {
 
 async function copyLink() {
   await navigator.clipboard.writeText(messageLink(props.message));
-  toast('Lien copié', 'info');
+  toast(t('Lien copié'), 'info');
 }
 
 function openQuote() {
@@ -119,8 +120,11 @@ async function save() {
 
 
 async function remove() {
-  const replies = props.message.thread?.count ? ` et ses ${props.message.thread.count} réponse(s)` : '';
-  if (!confirm(`Supprimer définitivement ce message${replies} ?`)) return;
+  const replies = props.message.thread?.count;
+  const question = replies
+    ? t('Supprimer définitivement ce message et sa réponse ? | Supprimer définitivement ce message et ses {n} réponses ?', replies)
+    : t('Supprimer définitivement ce message ?');
+  if (!confirm(question)) return;
   await attempt(() => deleteMessage(props.message.id));
 }
 
@@ -156,7 +160,7 @@ onBeforeUnmount(() => window.removeEventListener('causerie:edit', onEditLast));
     @mouseleave="picker = false; fullPicker = false; more = false">
     <div class="message-gutter">
       <time v-if="compact" class="hover-time" :title="formatDateTime(message.createdAt)">{{ formatTime(message.createdAt) }}</time>
-      <button v-else class="avatar-btn" :disabled="!author" :aria-label="author ? `Profil de ${author.displayName}` : null"
+      <button v-else class="avatar-btn" :disabled="!author" :aria-label="author ? t('Profil de {nom}', { nom: author.displayName }) : null"
         @click="author && openProfile(author.id, $event)">
         <Avatar :user="author ?? { id: 0, displayName: '?' }" :size="36" />
       </button>
@@ -164,31 +168,31 @@ onBeforeUnmount(() => window.removeEventListener('causerie:edit', onEditLast));
     <div class="message-main">
       <div v-if="!compact" class="message-head">
         <button v-if="author" class="author-name" :style="authorStyle(author.id)" @click="openProfile(author.id, $event)">{{ author.displayName }}</button>
-        <strong v-else>Compte supprimé</strong>
+        <strong v-else>{{ t('Compte supprimé') }}</strong>
         <span v-if="author?.statusEmoji && author?.statusText" class="author-status" :title="author.statusText"><Emoji :value="author.statusEmoji" /></span>
-        <span v-if="author?.role === 'guest'" class="guest-badge" title="Compte invité : ne voit que les canaux où il a été ajouté">invité</span>
-        <span v-if="author?.bot" class="bot-badge" title="Publié automatiquement (bot, webhook ou commande)">BOT</span>
+        <span v-if="author?.role === 'guest'" class="guest-badge" :title="t('Compte invité : ne voit que les canaux où il a été ajouté')">{{ t('invité') }}</span>
+        <span v-if="author?.bot" class="bot-badge" :title="t('Publié automatiquement (bot, webhook ou commande)')">BOT</span>
         <span v-else-if="author" class="username">@{{ author.username }}</span>
         <time :title="formatDateTime(message.createdAt)">{{ formatTime(message.createdAt) }}</time>
-        <span v-if="message.pinnedAt" class="mark" title="Message épinglé"><Icon name="pin" :size="13" /> Épinglé</span>
-        <span v-if="saved" class="mark" title="Mis de côté"><Icon name="bookmark" :size="13" /></span>
-        <span v-if="reminder" class="mark" :title="`Rappel le ${formatDateTime(reminder.remindAt)}`"><Icon name="clock" :size="13" /></span>
+        <span v-if="message.pinnedAt" class="mark" :title="t('Message épinglé')"><Icon name="pin" :size="13" /> {{ t('Épinglé') }}</span>
+        <span v-if="saved" class="mark" :title="t('Mis de côté')"><Icon name="bookmark" :size="13" /></span>
+        <span v-if="reminder" class="mark" :title="t('Rappel le {date}', { date: formatDateTime(reminder.remindAt) })"><Icon name="clock" :size="13" /></span>
       </div>
 
-      <button v-if="message.quote" class="quote-card" title="Aller au message cité" @click="openQuote">
-        <span class="quote-head"><Icon name="quote" :size="13" /> {{ message.quote.user?.displayName ?? 'Compte supprimé' }}
+      <button v-if="message.quote" class="quote-card" :title="t('Aller au message cité')" @click="openQuote">
+        <span class="quote-head"><Icon name="quote" :size="13" /> {{ message.quote.user?.displayName ?? t('Compte supprimé') }}
           · {{ formatDateTime(message.quote.createdAt) }}</span>
         <span class="quote-body" v-html="quoteHtml" />
       </button>
 
       <div v-if="editing" class="edit-box">
-        <RichEditor ref="editor" v-model="draft" autofocus class="edit-input" placeholder="Message" @submit="save" @escape="editing = false" />
-        <small>Échap pour annuler · Entrée pour enregistrer</small>
+        <RichEditor ref="editor" v-model="draft" autofocus class="edit-input" :placeholder="t('Message')" @submit="save" @escape="editing = false" />
+        <small>{{ t('Échap pour annuler · Entrée pour enregistrer') }}</small>
       </div>
       <div v-else-if="message.body" class="message-body" :class="{ 'big-emoji': bigEmoji }">
         <span v-html="html" />
-        <button v-if="message.editedAt && canSeeHistory" class="edited link" :title="`Modifié le ${formatDateTime(message.editedAt)} : voir l'historique`" @click="showHistory = true"> (modifié)</button>
-        <span v-else-if="message.editedAt" class="edited" :title="formatDateTime(message.editedAt)"> (modifié)</span>
+        <button v-if="message.editedAt && canSeeHistory" class="edited link" :title="t(`Modifié le {date} : voir l'historique`, { date: formatDateTime(message.editedAt) })" @click="showHistory = true"> {{ t('(modifié)') }}</button>
+        <span v-else-if="message.editedAt" class="edited" :title="formatDateTime(message.editedAt)"> {{ t('(modifié)') }}</span>
         <HistoryModal v-if="showHistory" :message-id="message.id" @close="showHistory = false" />
       </div>
 
@@ -219,45 +223,45 @@ onBeforeUnmount(() => window.removeEventListener('causerie:edit', onEditLast));
 
       <div v-if="message.call" class="call-card">
         <Icon :name="message.call.audio ? 'phone' : 'video'" :size="20" />
-        <span><strong>{{ message.call.audio ? 'Appel audio' : 'Appel vidéo' }}</strong>
-          <small>Lancé à {{ formatTime(message.createdAt) }}</small></span>
-        <button class="btn primary small" @click="attempt(() => joinCall(message.id))">Rejoindre</button>
+        <span><strong>{{ message.call.audio ? t('Appel audio') : t('Appel vidéo') }}</strong>
+          <small>{{ t('Lancé à {heure}', { heure: formatTime(message.createdAt) }) }}</small></span>
+        <button class="btn primary small" @click="attempt(() => joinCall(message.id))">{{ t('Rejoindre') }}</button>
       </div>
 
       <button v-if="message.discussion" class="discussion-card" @click="openDiscussion">
         <Icon name="discussion" :size="18" />
         <span><strong>{{ message.discussion.name }}</strong>
-          <small>{{ message.discussion.messageCount }} message{{ message.discussion.messageCount > 1 ? 's' : '' }}<template v-if="message.discussion.lastAt"> · dernier {{ formatDateTime(message.discussion.lastAt) }}</template></small></span>
+          <small>{{ t('{n} message | {n} messages', message.discussion.messageCount) }}<template v-if="message.discussion.lastAt"> · {{ t('dernier {date}', { date: formatDateTime(message.discussion.lastAt) }) }}</template></small></span>
       </button>
 
       <button v-if="!inThread && message.thread" class="thread-summary" @click="attempt(() => openThread(message.id))">
         <span class="thread-avatars">
           <Avatar v-for="id in message.thread.userIds.slice(0, 3)" :key="id" :user="state.users[id] ?? { id }" :size="20" />
         </span>
-        <strong>{{ message.thread.count }} réponse{{ message.thread.count > 1 ? 's' : '' }}</strong>
-        <span>Dernière à {{ formatTime(message.thread.lastAt) }}</span>
+        <strong>{{ t('{n} réponse | {n} réponses', message.thread.count) }}</strong>
+        <span>{{ t('Dernière à {heure}', { heure: formatTime(message.thread.lastAt) }) }}</span>
       </button>
     </div>
 
     <div v-if="!editing" class="message-actions">
-      <button v-if="can('react')" title="Réagir" @click="togglePicker"><Icon name="smile" /></button>
-      <button v-if="!inThread" title="Répondre dans un fil" @click="attempt(() => openThread(message.id))"><Icon name="thread" /></button>
-      <button title="Citer" @click="quoteMessage(message, inThread)"><Icon name="quote" /></button>
-      <button v-if="mine && can('edit-own-messages')" title="Modifier" @click="startEdit"><Icon name="edit" /></button>
-      <button title="Plus d'actions" @click="toggleMore"><Icon name="more" /></button>
+      <button v-if="can('react')" :title="t('Réagir')" @click="togglePicker"><Icon name="smile" /></button>
+      <button v-if="!inThread" :title="t('Répondre dans un fil')" @click="attempt(() => openThread(message.id))"><Icon name="thread" /></button>
+      <button :title="t('Citer')" @click="quoteMessage(message, inThread)"><Icon name="quote" /></button>
+      <button v-if="mine && can('edit-own-messages')" :title="t('Modifier')" @click="startEdit"><Icon name="edit" /></button>
+      <button :title="t(`Plus d'actions`)" @click="toggleMore"><Icon name="more" /></button>
       <div v-if="more" class="popover message-menu" :class="{ up: menuUp }">
-        <button v-if="!inThread" @click="menu(() => markUnreadFrom(message))"><Icon name="unread" /> Marquer non lu à partir d'ici</button>
-        <button v-if="!inThread && canDiscuss" @click="menu(() => startDiscussion(message))"><Icon name="discussion" /> Lancer une discussion</button>
-        <button @click="menu(copyLink)"><Icon name="link" /> Copier le lien</button>
-        <button @click="more = false; reminding = true"><Icon name="clock" /> {{ reminder ? 'Changer le rappel' : 'Me le rappeler…' }}</button>
-        <button @click="menu(() => setSaved(message, !saved))"><Icon name="bookmark" /> {{ saved ? 'Ne plus garder de côté' : 'Mettre de côté' }}</button>
-        <button v-if="canPin" @click="menu(() => setPinned(message, !message.pinnedAt))"><Icon name="pin" /> {{ message.pinnedAt ? 'Désépingler' : 'Épingler' }}</button>
-        <button v-if="mine || canModerate" class="danger" @click="more = false; remove()"><Icon name="trash" /> Supprimer</button>
+        <button v-if="!inThread" @click="menu(() => markUnreadFrom(message))"><Icon name="unread" /> {{ t(`Marquer non lu à partir d'ici`) }}</button>
+        <button v-if="!inThread && canDiscuss" @click="menu(() => startDiscussion(message))"><Icon name="discussion" /> {{ t('Lancer une discussion') }}</button>
+        <button @click="menu(copyLink)"><Icon name="link" /> {{ t('Copier le lien') }}</button>
+        <button @click="more = false; reminding = true"><Icon name="clock" /> {{ reminder ? t('Changer le rappel') : t('Me le rappeler…') }}</button>
+        <button @click="menu(() => setSaved(message, !saved))"><Icon name="bookmark" /> {{ saved ? t('Ne plus garder de côté') : t('Mettre de côté') }}</button>
+        <button v-if="canPin" @click="menu(() => setPinned(message, !message.pinnedAt))"><Icon name="pin" /> {{ message.pinnedAt ? t('Désépingler') : t('Épingler') }}</button>
+        <button v-if="mine || canModerate" class="danger" @click="more = false; remove()"><Icon name="trash" /> {{ t('Supprimer') }}</button>
       </div>
-      <WhenPicker v-if="reminding" class="message-menu" :up="menuUp" title="Me rappeler ce message" @pick="remind" @close="reminding = false" />
+      <WhenPicker v-if="reminding" class="message-menu" :up="menuUp" :title="t('Me rappeler ce message')" @pick="remind" @close="reminding = false" />
       <div v-if="picker && !fullPicker" class="emoji-picker" :class="{ up: pickerUp }">
         <button v-for="e in QUICK_EMOJIS" :key="e" @click="react(e)">{{ e }}</button>
-        <button class="emoji-more" title="Tous les emojis" @click="fullPicker = true"><Icon name="plus" :size="18" /></button>
+        <button class="emoji-more" :title="t('Tous les emojis')" @click="fullPicker = true"><Icon name="plus" :size="18" /></button>
       </div>
       <EmojiPicker v-if="picker && fullPicker" class="reaction-panel" :class="{ up: pickerUp }" @pick="react" @close="picker = false" />
     </div>

@@ -3,6 +3,8 @@
  * Le résultat est un fichier ordinaire, envoyé comme une pièce jointe.
  */
 
+import { t } from './i18n.js';
+
 // Formats essayés dans l'ordre : WebM/Opus (Chrome, Edge, Firefox), puis MP4 (Safari).
 const FORMATS = {
   audio: [['audio/webm;codecs=opus', 'audio/webm', 'webm'], ['audio/ogg;codecs=opus', 'audio/ogg', 'ogg'], ['audio/mp4', 'audio/mp4', 'm4a']],
@@ -13,10 +15,15 @@ export const canRecord = () => typeof window.MediaRecorder === 'function' && !!n
 
 /** Message lisible quand le micro ou la caméra est refusé ou absent. */
 export function mediaError(err, kind) {
-  const what = kind === 'video' ? 'la caméra' : 'le micro';
-  if (err?.name === 'NotAllowedError') return `Accès à ${what} refusé : autorisez-le dans les réglages du navigateur ou du système.`;
-  if (err?.name === 'NotFoundError') return `Aucun${kind === 'video' ? 'e caméra' : ' micro'} trouvé${kind === 'video' ? 'e' : ''}.`;
-  return `Impossible d'utiliser ${what} : ${err?.message ?? err}`;
+  const video = kind === 'video';
+  if (err?.name === 'NotAllowedError') {
+    return video
+      ? t('Accès à la caméra refusé : autorisez-le dans les réglages du navigateur ou du système.')
+      : t('Accès au micro refusé : autorisez-le dans les réglages du navigateur ou du système.');
+  }
+  if (err?.name === 'NotFoundError') return video ? t('Aucune caméra trouvée.') : t('Aucun micro trouvé.');
+  const erreur = err?.message ?? err;
+  return video ? t("Impossible d'utiliser la caméra : {erreur}", { erreur }) : t("Impossible d'utiliser le micro : {erreur}", { erreur });
 }
 
 export async function openStream(kind) {

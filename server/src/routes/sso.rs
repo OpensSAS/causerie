@@ -253,22 +253,43 @@ pub async fn callback(State(state): State<AppState>, headers: HeaderMap, Query(q
     }
     if let Some(err) = q.error {
         tracing::warn!("SSO refusé par le fournisseur : {err} {}", q.error_description.unwrap_or_default());
-        return back(&return_to, Err("Connexion refusée par le fournisseur d'identité.".into()));
+        return back_to(&return_to, client == "app", Err("Connexion refusée par le fournisseur d'identité.".into()));
     }
-    let Some(code) = q.code else { return back(&return_to, Err("Réponse du fournisseur incomplète.".into())) };
+    let Some(code) = q.code else {
+        return back_to(&return_to, client == "app", Err("Réponse du fournisseur incomplète.".into()));
+    };
     let result = finish(&state, &base, &code, &verifier, &nonce).await;
-    back(&return_to, result)
+    back_to(&return_to, client == "app", result)
 }
 
 /// Retour vers la page : `?sso=<code>` en cas de succès, `?sso_error=<message>` sinon.
 fn back(return_to: &str, result: Result<String, String>) -> Response {
+    back_to(return_to, false, result)
+}
+
+/// Comme `back`. Vers l'application, le retour passe par une courte page et non par une redirection :
+/// l'adresse de sa fenêtre est en `http://` (tauri.localhost), et Android refuse d'y être redirigé
+/// depuis un site en https. Une navigation lancée par la page, elle, est acceptée.
+fn back_to(return_to: &str, app: bool, result: Result<String, String>) -> Response {
     let target = format!("{}/", return_to.trim_end_matches('/'));
     let url = match result {
         Ok(code) => with_query(&target, &[("sso", &code)]),
         Err(msg) => with_query(&target, &[("sso_error", &msg)]),
     };
     // Pas de cache, et pas de fuite du code vers d'autres sites.
-    ([(header::CACHE_CONTROL, "no-store"), (header::REFERRER_POLICY, "no-referrer")], Redirect::to(&url)).into_response()
+    let headers = [(header::CACHE_CONTROL, "no-store"), (header::REFERRER_POLICY, "no-referrer")];
+    if !app {
+        return (headers, Redirect::to(&url)).into_response();
+    }
+    let href = crate::mail::escape(&url);
+    let page = format!(
+        "<!doctype html><html lang=\"fr\"><head><meta charset=\"utf-8\">\
+         <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\
+         <meta http-equiv=\"refresh\" content=\"0;url={href}\"><title>Causerie</title></head>\
+         <body style=\"font-family:system-ui,sans-serif;padding:2rem\"><p>Connexion terminée.</p>\
+         <p><a href=\"{href}\">Revenir dans Causerie</a></p></body></html>"
+    );
+    (headers, axum::response::Html(page)).into_response()
 }
 
 /// Échange le code, vérifie l'identité, trouve ou crée le compte ; renvoie le code à usage unique.

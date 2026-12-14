@@ -8,6 +8,8 @@
  *   dans l'en-tête Authorization.
  */
 
+import { t, ts } from './i18n.js';
+
 export const isApp = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 
 const SERVER_KEY = 'causerie.server';
@@ -62,12 +64,12 @@ async function request(method, url, body) {
   try {
     res = await fetch(`${serverUrl()}/api${url}`, opts);
   } catch {
-    throw new ApiError(0, 'Serveur injoignable');
+    throw new ApiError(0, t('Serveur injoignable'));
   }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     if (res.status === 401 && api.onUnauthorized) api.onUnauthorized();
-    throw new ApiError(res.status, data.error || `Erreur ${res.status}`);
+    throw new ApiError(res.status, ts(data.error) || t('Erreur {code}', { code: res.status }));
   }
   return data;
 }

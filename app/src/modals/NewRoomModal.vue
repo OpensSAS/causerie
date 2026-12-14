@@ -1,30 +1,25 @@
 <script setup>
 import { computed, reactive, ref } from 'vue';
+import { api } from '../api.js';
 import { state, createRoom } from '../store.js';
 import Modal from './Modal.vue';
 import Avatar from '../components/Avatar.vue';
 import Icon from '../components/Icon.vue';
+import { t } from '../i18n.js';
 
-/** newRoom : canal ; newTeam : équipe ; newTeamRoom : canal dans l'équipe ouverte. */
-const props = defineProps({ variant: { type: String, default: 'newRoom' } });
 defineOptions({ inheritAttrs: false });
 const emit = defineEmits(['close']);
-const form = reactive({ name: '', topic: '', type: 'public', autoJoin: false });
-const team = computed(() => (props.variant === 'newTeamRoom' ? state.rooms[state.currentRoomId] : null));
-const canAuto = computed(() => team.value && (team.value.role === 'owner' || state.me.role === 'admin'));
-const title = computed(() => (props.variant === 'newTeam' ? 'Créer une équipe' : team.value ? `Nouveau canal dans ${team.value.name}` : 'Créer un canal'));
+const form = reactive({ name: '', topic: '', type: 'public' });
 const members = ref([]);
+// Équipes invitées dès la création : leurs membres entrent dans le canal et suivront l'équipe.
+const teams = ref([]);
 const error = ref('');
 const others = computed(() => Object.values(state.users).filter((u) => u.id !== state.me.id));
 
 async function submit() {
   try {
-    await createRoom({
-      ...form, memberIds: members.value,
-      team: props.variant === 'newTeam',
-      teamId: team.value?.id,
-      autoJoin: !!(canAuto.value && form.autoJoin),
-    });
+    const room = await createRoom({ ...form, memberIds: members.value });
+    for (const teamId of teams.value) await api.post(`/rooms/${room.id}/teams`, { teamId });
     emit('close');
   } catch (err) {
     error.value = err.message;
@@ -33,20 +28,25 @@ async function submit() {
 </script>
 
 <template>
-  <Modal :title="title" @close="emit('close')">
+  <Modal :title="t('Créer un canal')" @close="emit('close')">
     <form class="form" @submit.prevent="submit">
-      <label>Nom<input v-model="form.name" autofocus placeholder="ex. projet-alpha" required maxlength="40" /></label>
-      <label>Sujet (facultatif)<input v-model="form.topic" maxlength="250" /></label>
+      <label>{{ t('Nom') }}<input v-model="form.name" autofocus :placeholder="t('ex. projet-alpha')" required maxlength="40" /></label>
+      <label>{{ t('Sujet (facultatif)') }}<input v-model="form.topic" maxlength="250" /></label>
       <div class="radio-row">
-        <label><input v-model="form.type" type="radio" value="public" /> <Icon name="hash" :size="16" /> Public <small>visible et ouvert à tous</small></label>
-        <label><input v-model="form.type" type="radio" value="private" /> <Icon name="lock" :size="16" /> Privé <small>sur invitation</small></label>
+        <label><input v-model="form.type" type="radio" value="public" /> <Icon name="hash" :size="16" /> {{ t('Public') }} <small>{{ t('visible et ouvert à tous') }}</small></label>
+        <label><input v-model="form.type" type="radio" value="private" /> <Icon name="lock" :size="16" /> {{ t('Privé') }} <small>{{ t('sur invitation') }}</small></label>
       </div>
-      <p v-if="variant === 'newTeam'" class="muted small">Une équipe a son canal principal et peut réunir d'autres canaux ;
-        qui rejoint l'équipe rejoint aussi ses canaux « automatiques ».</p>
-      <label v-if="canAuto" class="check"><input v-model="form.autoJoin" type="checkbox" />
-        Tous les membres de l'équipe rejoignent ce canal</label>
-      <fieldset v-if="!(canAuto && form.autoJoin)">
-        <legend>Inviter</legend>
+      <fieldset v-if="state.teams.length">
+        <legend>{{ t('Inviter des équipes') }}</legend>
+        <div class="check-list">
+          <label v-for="team in state.teams" :key="team.id">
+            <input v-model="teams" type="checkbox" :value="team.id" />
+            <Icon name="team" :size="18" /> {{ team.name }} <small class="muted">{{ t('{n} membre | {n} membres', team.memberCount) }}</small>
+          </label>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>{{ t('Inviter des personnes') }}</legend>
         <div class="check-list">
           <label v-for="u in others" :key="u.id">
             <input v-model="members" type="checkbox" :value="u.id" />
@@ -56,8 +56,8 @@ async function submit() {
       </fieldset>
       <p v-if="error" class="form-error">{{ error }}</p>
       <div class="form-actions">
-        <button type="button" class="btn" @click="emit('close')">Annuler</button>
-        <button class="btn primary">Créer</button>
+        <button type="button" class="btn" @click="emit('close')">{{ t('Annuler') }}</button>
+        <button class="btn primary">{{ t('Créer') }}</button>
       </div>
     </form>
   </Modal>

@@ -5,6 +5,7 @@ import { EMOJI_CATEGORIES, searchEmojis, recentEmojis, rememberEmoji } from '../
 import { QUICK_EMOJIS } from '../format.js';
 import { state } from '../store.js';
 import Emoji from './Emoji.vue';
+import { t } from '../i18n.js';
 
 const emit = defineEmits(['pick', 'close']);
 const query = ref('');
@@ -20,8 +21,8 @@ const results = computed(() => {
   return [...custom.value.filter((e) => q && e.words.includes(q)), ...searchEmojis(query.value)];
 });
 const sections = computed(() => [
-  { name: 'Récents', emojis: (recent.length ? recent : QUICK_EMOJIS).map((emoji) => ({ emoji, words: '' })) },
-  ...(custom.value.length ? [{ name: 'Personnalisés', emojis: custom.value }] : []),
+  { name: t('Récents'), emojis: (recent.length ? recent : QUICK_EMOJIS).map((emoji) => ({ emoji, words: '' })) },
+  ...(custom.value.length ? [{ name: t('Personnalisés'), emojis: custom.value }] : []),
   ...EMOJI_CATEGORIES,
 ]);
 
@@ -45,13 +46,13 @@ function jump(i) {
 
 <template>
   <div class="emoji-panel" @click.stop>
-    <input ref="field" v-model="query" class="emoji-search" placeholder="Rechercher (ex. merci, feu, café)" @keydown="onKey" />
+    <input ref="field" v-model="query" class="emoji-search" :placeholder="t('Rechercher (ex. merci, feu, café)')" @keydown="onKey" />
     <div v-if="!query" class="emoji-tabs">
       <button v-for="(s, i) in sections" :key="s.name" :title="s.name" @click="jump(i)"><Emoji :value="s.emojis[0]?.emoji" /></button>
     </div>
     <div ref="body" class="emoji-body">
       <template v-if="query">
-        <p v-if="!results.length" class="muted">Aucun emoji trouvé.</p>
+        <p v-if="!results.length" class="muted">{{ t('Aucun emoji trouvé.') }}</p>
         <div class="emoji-grid">
           <button v-for="e in results" :key="e.emoji" :title="e.words" @click="pick(e.emoji)"><Emoji :value="e.emoji" /></button>
         </div>

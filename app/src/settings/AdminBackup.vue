@@ -5,6 +5,7 @@ import { api, absolute, getToken, serverUrl, isApp } from '../api.js';
 import { state, attempt, toast } from '../store.js';
 import { formatDateTime, formatSize } from '../format.js';
 import { openExternal } from '../native.js';
+import { t } from '../i18n.js';
 import AdminImport from './AdminImport.vue';
 
 const backups = ref(null);
@@ -52,15 +53,15 @@ function openLink(url) {
 }
 
 async function remove(b) {
-  if (!confirm(`Supprimer l'archive ${b.name} ?`)) return;
+  if (!confirm(t("Supprimer l'archive {nom} ?", { nom: b.name }))) return;
   await attempt(() => api.del(`/admin/backups/${encodeURIComponent(b.name)}`));
   load();
 }
 
 async function restore(b) {
   const typed = prompt(
-    `Restaurer ${b.name} ?\n\nTOUTES les données actuelles (comptes, canaux, messages, fichiers) seront remplacées par celles de l'archive. `
-    + 'Tout le monde sera déconnecté.\n\nTapez RESTAURER pour confirmer :',
+    `${t('Restaurer {nom} ?', { nom: b.name })}\n\n${t("TOUTES les données actuelles (comptes, canaux, messages, fichiers) seront remplacées par celles de l'archive. Tout le monde sera déconnecté.")}`
+    + `\n\n${t('Tapez RESTAURER pour confirmer :')}`,
   );
   if (typed === null) return;
   await attempt(() => api.post(`/admin/backups/${encodeURIComponent(b.name)}/restore`, { confirm: typed.trim() }));
@@ -83,11 +84,11 @@ function upload(e) {
     uploading.value = null;
     let data = {};
     try { data = JSON.parse(xhr.responseText); } catch { /* réponse vide */ }
-    if (xhr.status >= 400) toast(data.error || `Erreur ${xhr.status}`);
-    else toast('Archive déposée : vous pouvez la restaurer', 'info');
+    if (xhr.status >= 400) toast(data.error || t('Erreur {code}', { code: xhr.status }));
+    else toast(t('Archive déposée : vous pouvez la restaurer'), 'info');
     load();
   };
-  xhr.onerror = () => { uploading.value = null; toast('Envoi interrompu'); };
+  xhr.onerror = () => { uploading.value = null; toast(t('Envoi interrompu')); };
   uploading.value = 0;
   xhr.send(file);
 }
@@ -97,61 +98,58 @@ async function exportData() {
   await attempt(async () => {
     const r = await api.post('/admin/exports', { kind: exportKind.value, id: Number(exportId.value) });
     openLink(r.url);
-    toast(`Export prêt (${formatSize(r.size)})`, 'info');
+    toast(t('Export prêt ({taille})', { taille: formatSize(r.size) }), 'info');
   });
 }
 </script>
 
 <template>
-  <h4>Sauvegarde</h4>
-  <p class="muted small">
-    L'archive (.tar) contient toute la base de données, les fichiers joints et les photos de profil. Elle contient aussi
-    des secrets (empreintes des mots de passe, secret SSO, jetons des webhooks et des bots) : rangez-la en lieu sûr.
-    Elle est gardée sur le serveur, dans <code>DATA_DIR/backups</code> ; téléchargez-la pour l'avoir ailleurs.
-  </p>
+  <h4>{{ t('Sauvegarde') }}</h4>
+  <i18n-t keypath="L'archive (.tar) contient toute la base de données, les fichiers joints et les photos de profil. Elle contient aussi des secrets (empreintes des mots de passe, secret SSO, jetons des webhooks et des bots) : rangez-la en lieu sûr. Elle est gardée sur le serveur, dans {dossier} ; téléchargez-la pour l'avoir ailleurs." tag="p" scope="global" class="muted small">
+    <template #dossier><code>DATA_DIR/backups</code></template>
+  </i18n-t>
   <div class="backup-actions">
-    <button class="btn primary" :disabled="busy" @click="backupNow">Sauvegarder maintenant</button>
+    <button class="btn primary" :disabled="busy" @click="backupNow">{{ t('Sauvegarder maintenant') }}</button>
     <label class="btn" :class="{ disabled: busy || uploading !== null }">
-      Déposer une archive…
+      {{ t('Déposer une archive…') }}
       <input type="file" accept=".tar,application/x-tar" hidden :disabled="busy || uploading !== null" @change="upload" />
     </label>
-    <span v-if="uploading !== null" class="muted">Envoi : {{ uploading }} %</span>
+    <span v-if="uploading !== null" class="muted">{{ t('Envoi : {n} %', { n: uploading }) }}</span>
   </div>
-  <p v-if="job" class="job-status" :class="{ failed: job.error }">
-    <strong>{{ { backup: 'Sauvegarde', restore: 'Restauration', import: 'Import Rocket.Chat' }[job.kind] ?? job.kind }}</strong> :
-    {{ job.running ? job.step + '…' : job.error ? 'échec — ' + job.error : job.step }}
-  </p>
+  <i18n-t v-if="job" keypath="{nom} : {valeur}" tag="p" scope="global" class="job-status" :class="{ failed: job.error }">
+    <template #nom><strong>{{ { backup: t('Sauvegarde'), restore: t('Restauration'), import: t('Import Rocket.Chat') }[job.kind] ?? job.kind }}</strong></template>
+    <template #valeur>{{ job.running ? job.step + '…' : job.error ? t('échec — {erreur}', { erreur: job.error }) : job.step }}</template>
+  </i18n-t>
 
-  <p v-if="backups && !backups.length" class="muted">Aucune archive.</p>
+  <p v-if="backups && !backups.length" class="muted">{{ t('Aucune archive.') }}</p>
   <table v-else class="admin-table">
-    <thead><tr><th>Archive</th><th>Date</th><th>Taille</th><th /></tr></thead>
+    <thead><tr><th>{{ t('Archive') }}</th><th>{{ t('Date') }}</th><th>{{ t('Taille') }}</th><th /></tr></thead>
     <tbody>
       <tr v-for="b in backups ?? []" :key="b.name">
         <td><code>{{ b.name }}</code></td>
         <td>{{ formatDateTime(b.createdAt) }}</td>
         <td>{{ formatSize(b.size) }}</td>
         <td class="row-actions">
-          <button class="btn small" @click="download(b)">Télécharger</button>
-          <button class="btn small" :disabled="busy" @click="restore(b)">Restaurer</button>
-          <button class="btn small danger" :disabled="busy" @click="remove(b)">Supprimer</button>
+          <button class="btn small" @click="download(b)">{{ t('Télécharger') }}</button>
+          <button class="btn small" :disabled="busy" @click="restore(b)">{{ t('Restaurer') }}</button>
+          <button class="btn small danger" :disabled="busy" @click="remove(b)">{{ t('Supprimer') }}</button>
         </td>
       </tr>
     </tbody>
   </table>
-  <p class="muted small">
-    <strong>Déménager</strong> Causerie (par exemple d'un serveur à Coolify) : sauvegardez et téléchargez l'archive ici,
-    installez la <em>même version</em> de Causerie sur le nouveau serveur, créez-y le premier compte, déposez
-    l'archive puis restaurez-la. Les comptes et mots de passe de l'ancien serveur reviennent.
-  </p>
+  <i18n-t keypath="{action} Causerie (par exemple d'un serveur à Coolify) : sauvegardez et téléchargez l'archive ici, installez la {version} de Causerie sur le nouveau serveur, créez-y le premier compte, déposez l'archive puis restaurez-la. Les comptes et mots de passe de l'ancien serveur reviennent." tag="p" scope="global" class="muted small">
+    <template #action><strong>{{ t('Déménager') }}</strong></template>
+    <template #version><em>{{ t('même version') }}</em></template>
+  </i18n-t>
 
-  <h4>Export (RGPD)</h4>
+  <h4>{{ t('Export (RGPD)') }}</h4>
   <form class="form inline-form" @submit.prevent="exportData">
-    <select v-model="exportKind" aria-label="Quoi exporter" @change="exportId = ''">
-      <option value="room">Un canal ou une conversation</option>
-      <option value="user">Un compte</option>
+    <select v-model="exportKind" :aria-label="t('Quoi exporter')" @change="exportId = ''">
+      <option value="room">{{ t('Un canal ou une conversation') }}</option>
+      <option value="user">{{ t('Un compte') }}</option>
     </select>
-    <select v-model="exportId" required aria-label="Lequel">
-      <option value="" disabled>Choisir…</option>
+    <select v-model="exportId" required :aria-label="t('Lequel')">
+      <option value="" disabled>{{ t('Choisir…') }}</option>
       <template v-if="exportKind === 'room'">
         <option v-for="r in rooms" :key="r.id" :value="r.id">{{ r.type === 'dm' ? r.name : '#' + r.name }}</option>
       </template>
@@ -159,12 +157,10 @@ async function exportData() {
         <option v-for="u in users" :key="u.id" :value="u.id">{{ u.displayName }} (@{{ u.username }})</option>
       </template>
     </select>
-    <button class="btn primary">Exporter en JSON</button>
+    <button class="btn primary">{{ t('Exporter en JSON') }}</button>
   </form>
   <p class="muted small">
-    Canal : membres et tous les messages, fils compris. Compte : profil, préférences, salons, messages écrits et réactions.
-    Les fichiers joints sont listés (nom, taille) mais pas inclus. L'export est effacé du serveur au bout d'un jour.
-    Seuls les canaux dont vous êtes membre apparaissent dans la liste.
+    {{ t("Canal : membres et tous les messages, fils compris. Compte : profil, préférences, salons, messages écrits et réactions. Les fichiers joints sont listés (nom, taille) mais pas inclus. L'export est effacé du serveur au bout d'un jour. Seuls les canaux dont vous êtes membre apparaissent dans la liste.") }}
   </p>
 
   <AdminImport />

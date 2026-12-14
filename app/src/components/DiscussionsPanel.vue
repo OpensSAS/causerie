@@ -4,6 +4,7 @@ import { computed, ref, watch } from 'vue';
 import { api } from '../api.js';
 import { state, openRoom, joinRoom, attempt, startDiscussion } from '../store.js';
 import { formatShort } from '../format.js';
+import { t } from '../i18n.js';
 import PanelHead from './PanelHead.vue';
 import Icon from './Icon.vue';
 
@@ -25,22 +26,21 @@ async function go(d) {
 </script>
 
 <template>
-  <PanelHead title="Discussions" />
+  <PanelHead :title="t('Discussions')" />
   <div class="panel-body team-panel">
     <div class="team-actions">
-      <button class="btn small primary" @click="startDiscussion()"><Icon name="plus" :size="14" /> Nouvelle discussion</button>
+      <button class="btn small primary" @click="startDiscussion()"><Icon name="plus" :size="14" /> {{ t('Nouvelle discussion') }}</button>
     </div>
-    <p v-if="list && !list.length" class="muted small">Aucune discussion dans ce salon pour l'instant.
-      Lancez-en une ici, ou depuis le menu « … » d'un message.</p>
+    <p v-if="list && !list.length" class="muted small">{{ t("Aucune discussion dans ce salon pour l'instant. Lancez-en une ici, ou depuis le menu « … » d'un message.") }}</p>
     <ul class="team-rooms">
       <li v-for="d in list ?? []" :key="d.id">
         <Icon :name="d.type === 'private' ? 'lock' : 'discussion'" :size="16" />
         <span class="team-room-text">
           <strong>{{ d.name }}</strong>
-          <small>{{ d.messageCount }} message{{ d.messageCount > 1 ? 's' : '' }} · {{ d.memberCount }} membre{{ d.memberCount > 1 ? 's' : '' }}
-            <template v-if="d.lastAt"> · {{ formatShort(d.lastAt) }}</template><template v-if="d.createdBy"> · par {{ d.createdBy }}</template></small>
+          <small>{{ t('{n} message | {n} messages', d.messageCount) }} · {{ t('{n} membre | {n} membres', d.memberCount) }}
+            <template v-if="d.lastAt"> · {{ formatShort(d.lastAt) }}</template><template v-if="d.createdBy"> · {{ t('par {nom}', { nom: d.createdBy }) }}</template></small>
         </span>
-        <button class="btn small" :class="{ primary: !d.joined }" @click="go(d)">{{ d.joined ? 'Ouvrir' : 'Rejoindre' }}</button>
+        <button class="btn small" :class="{ primary: !d.joined }" @click="go(d)">{{ d.joined ? t('Ouvrir') : t('Rejoindre') }}</button>
       </li>
     </ul>
   </div>

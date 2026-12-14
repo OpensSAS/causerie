@@ -308,6 +308,7 @@ async fn me_private(state: &AppState, id: i64) -> AppResult<Value> {
     // Compte créé par SSO : pas de mot de passe à changer.
     let hash: String = sqlx::query_scalar("SELECT password_hash FROM users WHERE id = ?").bind(id).fetch_one(&state.db).await?;
     me["hasPassword"] = json!(hash.starts_with('$'));
+    me["ssoName"] = json!(super::sso::current(state).await?.map(|o| o.name));
     let role = me["role"].as_str().unwrap_or("user").to_string();
     me["permissions"] = json!(super::roles::of_role(&role));
     Ok(me)

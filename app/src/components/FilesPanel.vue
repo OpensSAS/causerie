@@ -4,6 +4,7 @@ import { ref, watch } from 'vue';
 import { api, absolute } from '../api.js';
 import { state, toast, jumpToMessage, attempt } from '../store.js';
 import { formatDateTime, formatSize } from '../format.js';
+import { t } from '../i18n.js';
 import PanelHead from './PanelHead.vue';
 import Icon from './Icon.vue';
 
@@ -40,25 +41,25 @@ const goTo = (f) => attempt(() => jumpToMessage({ id: f.messageId, roomId: state
 </script>
 
 <template>
-  <PanelHead title="Fichiers" />
+  <PanelHead :title="t('Fichiers')" />
   <div class="panel-body">
     <div class="segmented">
-      <button :class="{ active: kind === '' }" @click="kind = ''">Tout</button>
-      <button :class="{ active: kind === 'images' }" @click="kind = 'images'">Images</button>
-      <button :class="{ active: kind === 'documents' }" @click="kind = 'documents'">Documents</button>
+      <button :class="{ active: kind === '' }" @click="kind = ''">{{ t('Tout') }}</button>
+      <button :class="{ active: kind === 'images' }" @click="kind = 'images'">{{ t('Images') }}</button>
+      <button :class="{ active: kind === 'documents' }" @click="kind = 'documents'">{{ t('Documents') }}</button>
     </div>
-    <p v-if="files && !files.length" class="muted">Aucun fichier partagé ici pour l'instant.</p>
+    <p v-if="files && !files.length" class="muted">{{ t("Aucun fichier partagé ici pour l'instant.") }}</p>
     <div class="file-gallery">
       <div v-for="f in files ?? []" :key="f.id" class="gallery-item" :class="{ image: isImage(f) }">
         <a :href="absolute(f.url)" target="_blank" rel="noreferrer" :title="f.filename">
           <img v-if="isImage(f)" :src="absolute(f.url)" :alt="f.filename" loading="lazy" />
           <span v-else class="gallery-doc"><Icon name="file" :size="20" /><strong>{{ f.filename }}</strong></span>
         </a>
-        <button class="gallery-meta" title="Voir le message" @click="goTo(f)">
+        <button class="gallery-meta" :title="t('Voir le message')" @click="goTo(f)">
           {{ f.author || '?' }} · {{ formatDateTime(f.createdAt) }}<template v-if="!isImage(f)"> · {{ formatSize(f.size) }}</template>
         </button>
       </div>
     </div>
-    <button v-if="hasMore" class="btn load-more" :disabled="loading" @click="load(true)">Plus de fichiers</button>
+    <button v-if="hasMore" class="btn load-more" :disabled="loading" @click="load(true)">{{ t('Plus de fichiers') }}</button>
   </div>
 </template>

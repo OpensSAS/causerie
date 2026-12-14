@@ -207,11 +207,12 @@ pub async fn create(
             Some(s) => s.clone(),
             None => super::sso::base_url(&state, &headers)?,
         };
+        let tpl = super::mailtpl::load(&state, "invite").await?;
         let mut out = Vec::new();
         for e in &emails {
             let id = insert(Some(e.clone()), Some(1)).execute(&state.db).await?.last_insert_id() as i64;
             let row = by_id(&state, id).await?;
-            send_invite(&cfg, &base, &row, &admin.display_name);
+            send_invite(&tpl, &cfg, &base, &row, &admin.display_name);
             out.push(admin_json(&state, &row).await?);
         }
         return Ok((StatusCode::CREATED, Json(json!({ "invites": out, "sent": out.len() }))).into_response());
@@ -221,24 +222,18 @@ pub async fn create(
     Ok((StatusCode::CREATED, Json(json!({ "invite": admin_json(&state, &row).await? }))).into_response())
 }
 
-fn send_invite(cfg: &crate::mail::MailConfig, base: &str, r: &InviteRow, from_name: &str) {
+fn send_invite(tpl: &super::mailtpl::Template, cfg: &crate::mail::MailConfig, base: &str, r: &InviteRow, from_name: &str) {
+    use super::mailtpl::{paragraph, var, var_html};
     use crate::mail;
     let Some(to) = r.email.clone() else { return };
     let link = format!("{base}/?invite={}", r.token);
-    let mut paragraphs = vec![format!(
-        "{} vous invite à rejoindre Causerie, la messagerie de l'équipe.",
-        mail::escape(from_name)
-    )];
-    if !r.note.is_empty() {
-        paragraphs.push(format!("« {} »", mail::escape(&r.note)));
-    }
-    paragraphs.push(match r.expires_at {
-        Some(_) => "Cliquez sur le bouton pour choisir votre identifiant et votre mot de passe. Le lien est personnel et a une durée limitée.".into(),
-        None => "Cliquez sur le bouton pour choisir votre identifiant et votre mot de passe. Le lien est personnel.".into(),
-    });
-    let html = mail::layout("Invitation à Causerie", &paragraphs, Some(("Créer mon compte", &link)), "Email envoyé automatiquement par Causerie.");
-    let text = format!("{from_name} vous invite à rejoindre Causerie.\n\nCréez votre compte avec ce lien personnel :\n{link}\n");
-    mail::send_later(cfg.clone(), mail::Email { to, subject: format!("{from_name} vous invite sur Causerie"), text, html });
+    // Le mot de l'invitant : un paragraphe entier, absent s'il n'a rien écrit.
+    let note = if r.note.is_empty() {
+        var_html("note", "", "")
+    } else {
+        var_html("note", format!("« {} »\n\n", r.note), paragraph(&format!("« {} »", mail::escape(&r.note))))
+    };
+    mail::send_later(cfg.clone(), tpl.email(to, vec![var("invitant", from_name), note, var("lien", link)]));
 }
 
 #[derive(Deserialize)]

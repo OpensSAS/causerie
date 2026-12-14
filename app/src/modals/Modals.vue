@@ -10,8 +10,6 @@ defineProps({ modal: String });
 const emit = defineEmits(['close']);
 const MODALS = {
   newRoom: NewRoomModal,
-  newTeam: NewRoomModal,
-  newTeamRoom: NewRoomModal,
   browse: BrowseModal,
   newDm: NewDmModal,
   roomSettings: RoomSettingsModal,

@@ -6,6 +6,7 @@ import { state, createDiscussion } from '../store.js';
 import { renderMarkdown } from '../markdown.js';
 import Modal from './Modal.vue';
 import Avatar from '../components/Avatar.vue';
+import { t } from '../i18n.js';
 
 defineOptions({ inheritAttrs: false });
 const emit = defineEmits(['close']);
@@ -46,33 +47,33 @@ async function submit() {
 </script>
 
 <template>
-  <Modal title="Lancer une discussion" @close="emit('close')">
+  <Modal :title="t('Lancer une discussion')" @close="emit('close')">
     <form class="form" @submit.prevent="submit">
-      <p class="muted small">Une discussion est une conversation à part, rattachée à
-        <strong>{{ parent?.name ?? 'ce salon' }}</strong>, avec ses propres membres.
-        <template v-if="parent?.type === 'public'"> Les membres du canal pourront la rejoindre.</template>
-        <template v-else> Elle est privée : seules les personnes invitées la voient.</template></p>
+      <p class="muted small"><i18n-t keypath="Une discussion est une conversation à part, rattachée à {salon}, avec ses propres membres." scope="global">
+        <template #salon><strong>{{ parent?.name ?? t('ce salon') }}</strong></template></i18n-t>
+        <template v-if="parent?.type === 'public'"> {{ t('Les membres du canal pourront la rejoindre.') }}</template>
+        <template v-else> {{ t('Elle est privée : seules les personnes invitées la voient.') }}</template></p>
       <div v-if="ctx.message" class="quote-card static">
-        <span class="quote-head">{{ ctx.message.user?.displayName ?? 'Message' }}</span>
+        <span class="quote-head">{{ ctx.message.user?.displayName ?? t('Message') }}</span>
         <span class="quote-body" v-html="quoted" />
       </div>
-      <label>Nom<input v-model="form.title" autofocus required maxlength="80" placeholder="ex. Choix du prestataire" /></label>
-      <label>Premier message (facultatif)<textarea v-model="form.text" rows="3" maxlength="4000" /></label>
+      <label>{{ t('Nom') }}<input v-model="form.title" autofocus required maxlength="80" :placeholder="t('ex. Choix du prestataire')" /></label>
+      <label>{{ t('Premier message (facultatif)') }}<textarea v-model="form.text" rows="3" maxlength="4000" /></label>
       <fieldset>
-        <legend>Inviter ({{ members.length }})</legend>
-        <input v-model="search" class="room-search" placeholder="Chercher un membre du salon" />
+        <legend>{{ t('Inviter ({n})', { n: members.length }) }}</legend>
+        <input v-model="search" class="room-search" :placeholder="t('Chercher un membre du salon')" />
         <div class="check-list">
           <label v-for="u in shown" :key="u.id">
             <input v-model="members" type="checkbox" :value="u.id" />
             <Avatar :user="u" :size="20" /> {{ u.displayName }}
           </label>
-          <p v-if="!shown.length" class="muted small">Personne d'autre dans ce salon.</p>
+          <p v-if="!shown.length" class="muted small">{{ t("Personne d'autre dans ce salon.") }}</p>
         </div>
       </fieldset>
       <p v-if="error" class="form-error">{{ error }}</p>
       <div class="form-actions">
-        <button type="button" class="btn" @click="emit('close')">Annuler</button>
-        <button class="btn primary" :disabled="busy">Créer</button>
+        <button type="button" class="btn" @click="emit('close')">{{ t('Annuler') }}</button>
+        <button class="btn primary" :disabled="busy">{{ t('Créer') }}</button>
       </div>
     </form>
   </Modal>

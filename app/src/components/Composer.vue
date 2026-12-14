@@ -9,6 +9,7 @@ import PollModal from '../modals/PollModal.vue';
 import { formatSize } from '../format.js';
 import Avatar from './Avatar.vue';
 import Icon from './Icon.vue';
+import { t } from '../i18n.js';
 import EmojiPicker from './EmojiPicker.vue';
 import RichEditor from './RichEditor.vue';
 import VideoRecorder from './VideoRecorder.vue';
@@ -91,8 +92,11 @@ const candidates = computed(() => {
   }
   return [
     ...members.value.filter((u) => u.username.toLowerCase().startsWith(s.query) || u.displayName.toLowerCase().includes(s.query)),
+    // Équipes : la mention prévient leurs membres présents dans le canal.
+    ...state.teams.filter((t) => t.handle && (t.handle.startsWith(s.query) || t.name.toLowerCase().includes(s.query)))
+      .map((t) => ({ id: `team-${t.id}`, username: t.handle, displayName: t.name, team: true })),
     ...['all', 'here'].filter((w) => w.startsWith(s.query))
-      .map((w) => ({ id: `special-${w}`, username: w, displayName: w === 'all' ? 'Tous les membres' : 'Membres présents' })),
+      .map((w) => ({ id: `special-${w}`, username: w, displayName: w === 'all' ? t('Tous les membres') : t('Membres présents') })),
   ].slice(0, 8);
 });
 
@@ -112,9 +116,9 @@ const scheduling = ref(false);
 async function schedule(at) {
   scheduling.value = false;
   const body = value.value.trim();
-  if (files.value.some((f) => f.status === 'uploading')) return toast('Envoi des fichiers en cours…', 'info');
+  if (files.value.some((f) => f.status === 'uploading')) return toast(t('Envoi des fichiers en cours…'), 'info');
   const attachmentIds = files.value.filter((f) => f.attachment).map((f) => f.attachment.id);
-  if (!body && !attachmentIds.length) return toast('Écrivez d’abord le message à programmer', 'info');
+  if (!body && !attachmentIds.length) return toast(t('Écrivez d’abord le message à programmer'), 'info');
   const ok = await attempt(async () => {
     await scheduleMessage(props.roomId, props.parentId, body, at, attachmentIds);
     return true;
@@ -124,7 +128,7 @@ async function schedule(at) {
     value.value = '';
     input.value?.clear();
     drafts.delete(key.value);
-    toast(`Message programmé pour le ${formatDateTime(at)}`, 'info');
+    toast(t('Message programmé pour le {date}', { date: formatDateTime(at) }), 'info');
   }
 }
 
@@ -163,7 +167,7 @@ onBeforeUnmount(() => window.removeEventListener('causerie:focus-composer', onFo
 
 async function submit() {
   if (sending.value) return;
-  if (files.value.some((f) => f.status === 'uploading')) return toast('Envoi des fichiers en cours…', 'info');
+  if (files.value.some((f) => f.status === 'uploading')) return toast(t('Envoi des fichiers en cours…'), 'info');
   const body = value.value.trim();
   const attachmentIds = files.value.map((f) => f.attachment.id);
   if (!body && attachmentIds.length === 0) return;
@@ -282,7 +286,7 @@ async function finishVoice() {
   if (!v) return;
   const file = await v.recorder.stop();
   stopStream(v.stream);
-  if (v.elapsed < 0.8) return toast('Message vocal trop court', 'info');
+  if (v.elapsed < 0.8) return toast(t('Message vocal trop court'), 'info');
   sendMedia(file);
 }
 
@@ -320,66 +324,66 @@ function onFileChosen(e) {
         </button>
         <button v-else :class="{ active: i === suggest.index }" @mousedown.prevent="pick(u)">
           <Avatar v-if="typeof u.id === 'number'" :user="state.users[u.id] ?? u" :size="22" />
-          <Icon v-else name="at" />
+          <Icon v-else :name="u.team ? 'team' : 'at'" />
           <strong>{{ u.displayName }}</strong> <span>@{{ u.username }}</span>
         </button>
       </li>
     </ul>
     <div v-for="e in ephemeral" :key="e.id" class="ephemeral">
       <div class="ephemeral-head">
-        <strong>{{ e.name }}</strong> <span>{{ e.command }} · visible uniquement par vous</span>
-        <button class="icon-btn small" title="Masquer" @click="dismiss(e.id)"><Icon name="x" :size="14" /></button>
+        <strong>{{ e.name }}</strong> <span>{{ t('{commande} · visible uniquement par vous', { commande: e.command }) }}</span>
+        <button class="icon-btn small" :title="t('Masquer')" @click="dismiss(e.id)"><Icon name="x" :size="14" /></button>
       </div>
       <div class="ephemeral-body" v-html="renderMarkdown(e.text, state.me.username)" />
     </div>
-    <WhenPicker v-if="scheduling" up title="Envoyer plus tard" @pick="schedule" @close="scheduling = false" />
+    <WhenPicker v-if="scheduling" up :title="t('Envoyer plus tard')" @pick="schedule" @close="scheduling = false" />
     <PollModal v-if="polling" :room-id="roomId" :parent-id="parentId" @close="polling = false" />
     <EmojiPicker v-if="emojiOpen" class="composer-emoji" @pick="insertEmoji" @close="emojiOpen = false; input?.focus()" />
     <div v-if="quoting" class="quote-bar">
       <Icon name="quote" :size="16" />
-      <span><strong>{{ quoting.user?.displayName ?? '?' }}</strong> {{ quoting.body.slice(0, 140) || 'Fichier joint' }}</span>
-      <button class="icon-btn small" title="Ne plus citer" @click="delete state.quoting[key]"><Icon name="x" :size="14" /></button>
+      <span><strong>{{ quoting.user?.displayName ?? '?' }}</strong> {{ quoting.body.slice(0, 140) || t('Fichier joint') }}</span>
+      <button class="icon-btn small" :title="t('Ne plus citer')" @click="delete state.quoting[key]"><Icon name="x" :size="14" /></button>
     </div>
     <div v-if="files.length" class="pending-files">
       <span v-for="f in files" :key="f.id" class="pending-file" :class="f.status">
         <Icon name="file" :size="14" /> {{ f.file.name }} <small>{{ formatSize(f.file.size) }}</small>
-        <button title="Retirer" @click="files = files.filter((x) => x.id !== f.id)"><Icon name="x" :size="12" /></button>
+        <button :title="t('Retirer')" @click="files = files.filter((x) => x.id !== f.id)"><Icon name="x" :size="12" /></button>
       </span>
     </div>
     <VideoRecorder v-if="videoOpen" @done="sendMedia" @close="videoOpen = false" />
     <div v-if="moreOpen" class="popover composer-more" @click.stop>
-      <button @click="moreAction(() => (polling = true))"><Icon name="poll" /> Sondage</button>
-      <button :disabled="!value.trim() && !files.length" @click="moreAction(() => (scheduling = true))"><Icon name="clock" /> Envoyer plus tard</button>
-      <div class="menu-label">Raccourcis</div>
-      <p class="composer-keys">Entrée : envoyer · Maj+Entrée : nouvelle ligne<br />↑ : modifier mon dernier message<template v-if="state.commands.length"><br />/ : commandes</template></p>
+      <button @click="moreAction(() => (polling = true))"><Icon name="poll" /> {{ t('Sondage') }}</button>
+      <button :disabled="!value.trim() && !files.length" @click="moreAction(() => (scheduling = true))"><Icon name="clock" /> {{ t('Envoyer plus tard') }}</button>
+      <div class="menu-label">{{ t('Raccourcis') }}</div>
+      <p class="composer-keys">{{ t('Entrée : envoyer · Maj+Entrée : nouvelle ligne') }}<br />{{ t('↑ : modifier mon dernier message') }}<template v-if="state.commands.length"><br />{{ t('/ : commandes') }}</template></p>
     </div>
     <input ref="fileInput" type="file" multiple hidden @change="onFileChosen" />
     <RichEditor ref="input" class="composer-input" toolbar-below :toolbar="!voice" :model-value="value" :placeholder="placeholder"
       :key-handler="keyHandler" @update:model-value="onEdited" @caret="onCaret" @submit="submit" @arrow-up-empty="editLast"
       @paste-files="addFiles" @blur="onBlur">
       <template #start>
-        <button type="button" class="tool" title="Emoji" @click="emojiOpen = !emojiOpen"><Icon name="smile" :size="18" /></button>
+        <button type="button" class="tool" :title="t('Emoji')" @click="emojiOpen = !emojiOpen"><Icon name="smile" :size="18" /></button>
         <span class="sep" />
       </template>
       <template #end>
         <span class="sep" />
         <template v-if="recordingOk">
-          <button type="button" class="tool" title="Message vocal" @click="startVoice"><Icon name="mic" :size="18" /></button>
-          <button type="button" class="tool" title="Message vidéo" @click="videoOpen = !videoOpen"><Icon name="video" :size="18" /></button>
+          <button type="button" class="tool" :title="t('Message vocal')" @click="startVoice"><Icon name="mic" :size="18" /></button>
+          <button type="button" class="tool" :title="t('Message vidéo')" @click="videoOpen = !videoOpen"><Icon name="video" :size="18" /></button>
         </template>
-        <button type="button" class="tool" title="Joindre un fichier" @click="fileInput.click()"><Icon name="clip" :size="18" /></button>
-        <button type="button" class="tool" :class="{ active: moreOpen }" title="Plus : sondage, envoi programmé…" @click.stop="moreOpen = !moreOpen">
+        <button type="button" class="tool" :title="t('Joindre un fichier')" @click="fileInput.click()"><Icon name="clip" :size="18" /></button>
+        <button type="button" class="tool" :class="{ active: moreOpen }" :title="t('Plus : sondage, envoi programmé…')" @click.stop="moreOpen = !moreOpen">
           <Icon name="plus" :size="18" />
         </button>
-        <button type="button" class="tool send" title="Envoyer (Entrée)" :disabled="sending || (!value.trim() && !files.length)" @click="submit">
+        <button type="button" class="tool send" :title="t('Envoyer (Entrée)')" :disabled="sending || (!value.trim() && !files.length)" @click="submit">
           <Icon name="send" :size="18" />
         </button>
       </template>
     </RichEditor>
     <div v-if="voice" class="voice-bar" role="status">
-      <button type="button" class="tool" title="Annuler le message vocal" @click="cancelVoice"><Icon name="x" :size="18" /></button>
-      <span class="rec-dot">Enregistrement… {{ clock(voice.elapsed) }}</span>
-      <button type="button" class="tool send" title="Envoyer le message vocal" @click="finishVoice"><Icon name="send" :size="18" /></button>
+      <button type="button" class="tool" :title="t('Annuler le message vocal')" @click="cancelVoice"><Icon name="x" :size="18" /></button>
+      <span class="rec-dot">{{ t('Enregistrement… {duree}', { duree: clock(voice.elapsed) }) }}</span>
+      <button type="button" class="tool send" :title="t('Envoyer le message vocal')" @click="finishVoice"><Icon name="send" :size="18" /></button>
     </div>
   </div>
 </template>

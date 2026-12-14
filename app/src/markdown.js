@@ -8,6 +8,12 @@ const esc = (s) =>
 import { highlight } from './highlight.js';
 import { customEmoji } from './custom-emoji.js';
 
+/** Identifiants des équipes dont je fais partie : leur mention me concerne. */
+let myTeams = new Set();
+export function setMyTeams(handles) {
+  myTeams = new Set(handles.filter(Boolean).map((h) => h.toLowerCase()));
+}
+
 export function renderMarkdown(text, myUsername = '') {
   const slots = [];
   const keep = (html) => `\u0000${slots.push(html) - 1}\u0000`;
@@ -39,7 +45,7 @@ export function renderMarkdown(text, myUsername = '') {
   s = s.replace(/(^|[^\p{L}\p{N}_@&])@([a-z0-9._-]{2,32})/giu, (all, pre, name) => {
     const n = name.replace(/\.+$/, '');
     const rest = name.slice(n.length);
-    const me = n.toLowerCase() === myUsername.toLowerCase() || ['all', 'here', 'tous'].includes(n.toLowerCase());
+    const me = n.toLowerCase() === myUsername.toLowerCase() || ['all', 'here', 'tous'].includes(n.toLowerCase()) || myTeams.has(n.toLowerCase());
     return `${pre}${keep(`<span class="mention${me ? ' mention-me' : ''}">@${n}</span>`)}${rest}`;
   });
 

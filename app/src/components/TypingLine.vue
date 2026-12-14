@@ -1,6 +1,7 @@
 <script setup>
 import { computed } from 'vue';
 import { state } from '../store.js';
+import { t } from '../i18n.js';
 
 const props = defineProps({ roomId: Number, parentId: { type: Number, default: null } });
 
@@ -11,9 +12,9 @@ const names = computed(() =>
 );
 const text = computed(() => {
   const n = names.value;
-  if (n.length === 1) return `${n[0]} écrit…`;
-  if (n.length === 2) return `${n[0]} et ${n[1]} écrivent…`;
-  return 'Plusieurs personnes écrivent…';
+  if (n.length === 1) return t('{nom} écrit…', { nom: n[0] });
+  if (n.length === 2) return t('{a} et {b} écrivent…', { a: n[0], b: n[1] });
+  return t('Plusieurs personnes écrivent…');
 });
 </script>
 

@@ -2,6 +2,7 @@ import { createApp } from 'vue';
 import App from './App.vue';
 import { isApp } from './api.js';
 import { state, attempt, linkedMessageId, openMessageById, applyPrefs } from './store.js';
+import { i18n } from './i18n.js';
 
 // Thème et taille du texte dès le chargement (avant même la connexion).
 applyPrefs();
@@ -29,4 +30,4 @@ if (isApp) {
   });
 }
 
-createApp(App).mount('#app');
+createApp(App).use(i18n).mount('#app');

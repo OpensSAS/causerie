@@ -30,7 +30,6 @@ use crate::{
 pub const PERMISSIONS: &[(&str, &str, &str, bool)] = &[
     ("create-channel", "Créer des canaux publics", "Canaux", false),
     ("create-private", "Créer des canaux privés", "Canaux", false),
-    ("create-team", "Créer des équipes", "Canaux", false),
     ("create-discussion", "Lancer des discussions", "Canaux", false),
     ("browse-directory", "Parcourir l'annuaire des canaux", "Canaux", false),
     ("start-dm", "Écrire en message direct", "Messages", true),

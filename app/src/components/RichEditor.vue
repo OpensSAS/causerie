@@ -11,6 +11,7 @@ import StarterKit from '@tiptap/starter-kit';
 import { Placeholder } from '@tiptap/extensions';
 import { docToMarkdown, markdownToEditorHtml } from '../rich.js';
 import Icon from './Icon.vue';
+import { t } from '../i18n.js';
 
 const props = defineProps({
   modelValue: { type: String, default: '' },
@@ -82,7 +83,7 @@ const editor = useEditor({
     Keys,
   ],
   editorProps: {
-    attributes: { class: 'rich-input message-body', role: 'textbox', 'aria-multiline': 'true', 'aria-label': props.placeholder ?? 'Message' },
+    attributes: { class: 'rich-input message-body', role: 'textbox', 'aria-multiline': 'true', 'aria-label': props.placeholder ?? t('Message') },
     handleKeyDown: (_view, event) => !!props.keyHandler?.(event),
     handlePaste: (_view, event) => {
       const files = event.clipboardData?.files;
@@ -133,17 +134,17 @@ onBeforeUnmount(() => editor.value?.destroy());
 
 const run = (fn) => fn(editor.value.chain().focus()).run();
 const TOOLS = [
-  { name: 'bold', label: 'Gras (Ctrl+B)', text: 'B', cls: 'b', act: (c) => c.toggleBold() },
-  { name: 'italic', label: 'Italique (Ctrl+I)', text: 'I', cls: 'i', act: (c) => c.toggleItalic() },
-  { name: 'strike', label: 'Barré (Ctrl+Maj+S)', text: 'S', cls: 's', act: (c) => c.toggleStrike() },
-  { name: 'heading', label: 'Titre', text: 'T', cls: 'h', act: (c) => c.toggleHeading({ level: 1 }) },
+  { name: 'bold', label: t('Gras (Ctrl+B)'), text: 'B', cls: 'b', act: (c) => c.toggleBold() },
+  { name: 'italic', label: t('Italique (Ctrl+I)'), text: 'I', cls: 'i', act: (c) => c.toggleItalic() },
+  { name: 'strike', label: t('Barré (Ctrl+Maj+S)'), text: 'S', cls: 's', act: (c) => c.toggleStrike() },
+  { name: 'heading', label: t('Titre'), text: 'T', cls: 'h', act: (c) => c.toggleHeading({ level: 1 }) },
   { sep: true },
-  { name: 'bulletList', label: 'Liste à puces', icon: 'listBullet', act: (c) => c.toggleBulletList() },
-  { name: 'orderedList', label: 'Liste numérotée', icon: 'listOrdered', act: (c) => c.toggleOrderedList() },
-  { name: 'blockquote', label: 'Citation', icon: 'quote', act: (c) => c.toggleBlockquote() },
+  { name: 'bulletList', label: t('Liste à puces'), icon: 'listBullet', act: (c) => c.toggleBulletList() },
+  { name: 'orderedList', label: t('Liste numérotée'), icon: 'listOrdered', act: (c) => c.toggleOrderedList() },
+  { name: 'blockquote', label: t('Citation'), icon: 'quote', act: (c) => c.toggleBlockquote() },
   { sep: true },
-  { name: 'code', label: 'Code (Ctrl+E)', icon: 'code', act: (c) => c.toggleCode() },
-  { name: 'codeBlock', label: 'Bloc de code', icon: 'codeBlock', act: (c) => c.toggleCodeBlock() },
+  { name: 'code', label: t('Code (Ctrl+E)'), icon: 'code', act: (c) => c.toggleCode() },
+  { name: 'codeBlock', label: t('Bloc de code'), icon: 'codeBlock', act: (c) => c.toggleCodeBlock() },
 ];
 
 function toggleLink() {
@@ -195,13 +196,13 @@ defineExpose({
             <Icon v-if="t.icon" :name="t.icon" :size="16" /><template v-else>{{ t.text }}</template>
           </button>
         </template>
-        <button type="button" :class="{ active: active.link }" :title="active.link ? 'Retirer le lien' : 'Lien (Ctrl+K)'" @click="toggleLink">
+        <button type="button" :class="{ active: active.link }" :title="active.link ? t('Retirer le lien') : t('Lien (Ctrl+K)')" @click="toggleLink">
           <Icon name="link" :size="16" />
         </button>
       </div>
       <slot name="end" />
       <form v-if="linkOpen" class="rich-link" @submit.prevent="applyLink" @mousedown.stop>
-        <input v-model="linkUrl" placeholder="Adresse du lien (https://…)" autofocus @keydown.esc.prevent="linkOpen = false; editor?.commands.focus()" />
+        <input v-model="linkUrl" :placeholder="t('Adresse du lien (https://…)')" autofocus @keydown.esc.prevent="linkOpen = false; editor?.commands.focus()" />
         <button class="btn small primary">OK</button>
       </form>
     </div>

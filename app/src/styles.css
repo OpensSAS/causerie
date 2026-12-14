@@ -322,7 +322,7 @@ main .presence, .side-panel .presence, .modal .presence { border-color: var(--bg
 .add-member select { flex: 1; min-width: 0; padding: 6px 8px; font-size: var(--fs-md); }
 .member-list, .browse-list, .search-results { list-style: none; margin: 0; padding: 0; }
 .member-list li, .browse-list li { display: flex; align-items: center; gap: 10px; padding: 7px 0; }
-.member-name, .browse-list li > span { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.member-name, .browse-list li > span:not(.avatar) { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .member-name small, .browse-list small { color: var(--fg-dim); font-size: var(--fs-sm); }
 .browse-list li { border-bottom: 1px solid var(--line); padding: 10px 2px; }
 .browse-list .icon { color: var(--fg-dim); }
@@ -493,6 +493,13 @@ p.small { font-size: var(--fs-sm); margin: 0; }
 
 /* Annonces, archivage, rôles */
 .room-badges { display: flex; gap: 6px; margin-left: 10px; align-self: center; }
+/* Annonce du canal : bandeau sous l'en-tête, replié sur deux lignes. */
+.room-announcement { display: flex; align-items: flex-start; gap: 8px; padding: 8px 16px; background: var(--brand-soft); border-bottom: 1px solid var(--line); font-size: var(--fs-md); }
+.room-announcement > .icon { color: var(--brand); flex-shrink: 0; margin-top: 2px; }
+.room-announcement .md { flex: 1; min-width: 0; max-height: 2.9em; overflow: hidden; line-height: 1.45; word-break: break-word; }
+.room-announcement .md p { margin: 0; }
+.room-announcement.open .md { max-height: 40vh; overflow-y: auto; }
+.room-announcement .link { flex-shrink: 0; font-size: var(--fs-sm); }
 .room-badge { font-size: var(--fs-xs); font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--brand-soft); color: var(--brand); }
 .room-badge.archived { background: var(--neutral-soft); color: var(--fg-dim); }
 .composer-blocked { margin: 0 16px 12px; padding: 10px 14px; border: 1px dashed var(--line); border-radius: 10px; color: var(--fg-dim); font-size: var(--fs-md); background: var(--bg-2); }
@@ -887,6 +894,35 @@ video.attachment-media { max-height: 320px; background: #000; }
 .team-crumb { display: flex; gap: 2px; align-items: center; }
 .team-crumb .link { display: inline-flex; gap: 3px; align-items: center; font-size: inherit; color: var(--brand); padding: 0; }
 .form-actions.start { justify-content: flex-start; }
+/* Modèles d'emails : éditeur et aperçu. */
+.tpl-custom { color: var(--brand); }
+.tpl-vars { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.tpl-var { padding: 2px 8px; border: 1px solid var(--line-strong); border-radius: 999px; font-size: var(--fs-sm); }
+.tpl-var:hover { background: var(--bg-hover); border-color: var(--brand); }
+.tpl-var-help { margin: 0; padding-left: 18px; }
+.tpl-parts { max-width: 320px; }
+.form textarea.tpl-editor { width: 100%; min-height: 160px; padding: 10px 12px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--bg); color: var(--fg);
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-size: 13px; line-height: 1.5; resize: vertical; tab-size: 2; white-space: pre; overflow: auto; }
+.tpl-subject { margin: 0; font-weight: 600; }
+.tpl-subject .muted { font-weight: 400; }
+.tpl-preview { width: 100%; height: 480px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+.tpl-preview-text { margin: 0; padding: 14px 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg-2); white-space: pre-wrap; word-break: break-word; font-size: 13px; max-height: 480px; overflow: auto; }
+/* Équipes : dans l'annuaire (membres, canaux) et dans le volet des membres d'un canal. */
+.team-detail { margin: 0 10px 12px 62px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; display: flex; flex-direction: column; gap: 8px; }
+.team-detail h4 { margin: 4px 0 0; font-size: var(--fs-sm); color: var(--fg-dim); font-weight: 600; }
+.team-detail p { margin: 0; }
+.team-people { display: flex; flex-wrap: wrap; gap: 6px; }
+.team-person { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 3px; border: 1px solid var(--line); border-radius: 999px; font-size: var(--fs-sm); }
+.team-person:hover { background: var(--bg-hover); }
+.room-teams { margin-bottom: 14px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.room-teams h4 { margin: 0 0 6px; font-size: var(--fs-sm); color: var(--fg-dim); font-weight: 600; }
+.room-teams ul { list-style: none; margin: 0 0 8px; padding: 0; }
+.room-teams li { display: flex; align-items: center; gap: 10px; padding: 5px 0; }
+.room-teams li > .icon { color: var(--fg-dim); flex-shrink: 0; }
+.room-teams .add-member { margin-bottom: 0; }
+.form .room-picks .room-auto { display: inline-flex; flex-direction: row; align-items: center; gap: 6px; margin-left: auto; font-size: var(--fs-sm); font-weight: 400; color: var(--fg-dim); white-space: nowrap; }
+.room-picks .check.picked { grid-column: 1 / -1; }
+@media (max-width: 700px) { .team-detail { margin-left: 10px; } }
 .group-card { padding: 0; overflow: hidden; }
 .group-head { width: 100%; display: flex; align-items: center; gap: 12px; padding: 14px 16px; text-align: left; }
 .group-head:hover { background: var(--bg-hover); }
@@ -1042,3 +1078,7 @@ video.attachment-media { max-height: 320px; background: #000; }
   .room-head { padding: 6px 8px; gap: 4px; }
   .room-tools .count { display: none; }
 }
+
+/* Choix de la langue (écran de connexion) */
+.login-lang { display: flex; justify-content: center; gap: 14px; }
+.login-lang .link { font-size: var(--fs-sm); color: var(--fg-dim); } .login-lang .link[aria-pressed="true"] { color: var(--fg); font-weight: 600; text-decoration: none; }

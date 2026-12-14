@@ -4,6 +4,7 @@ import { api, absolute, isApp, serverUrl, setServerUrl, setToken } from '../api.
 import { startSession, ssoError, emailNotice } from '../store.js';
 import { branding, loadBranding, logoUrl } from '../branding.js';
 import { renderMarkdown } from '../markdown.js';
+import { t, LANGS, lang, setLang } from '../i18n.js';
 
 const cfg = ref(null);
 const mode = ref('login');
@@ -31,14 +32,14 @@ if (emailNotice.value) emailNotice.value = '';
 
 async function sendForgot() {
   await api.post('/auth/password/forgot', { login: form.username });
-  info.value = 'Si un compte correspond, avec une adresse email confirmée, un lien vient de lui être envoyé (valable une heure).';
+  info.value = t('Si un compte correspond, avec une adresse email confirmée, un lien vient de lui être envoyé (valable une heure).');
   mode.value = 'login';
 }
 
 async function sendReset() {
   await api.post('/auth/password/reset', { token: resetToken, password: form.password });
   history.replaceState(null, '', location.pathname);
-  info.value = 'Mot de passe changé : connectez-vous avec le nouveau.';
+  info.value = t('Mot de passe changé : connectez-vous avec le nouveau.');
   form.password = '';
   mode.value = 'login';
 }
@@ -66,7 +67,7 @@ async function submit() {
     if (isApp) {
       // L'application doit d'abord savoir à quel serveur s'adresser.
       const url = setServerUrl(form.server);
-      if (!url) throw new Error('Indiquez l’adresse du serveur');
+      if (!url) throw new Error(t('Indiquez l’adresse du serveur'));
       await loadConfig();
     }
     if (mode.value === 'forgot') return await sendForgot();
@@ -101,7 +102,7 @@ function sso() {
   if (isApp) {
     const url = setServerUrl(form.server);
     if (!url) {
-      error.value = 'Indiquez l’adresse du serveur';
+      error.value = t('Indiquez l’adresse du serveur');
       return;
     }
     location.href = absolute(`/api/auth/sso/start?client=app&origin=${encodeURIComponent(location.origin)}`);
@@ -127,60 +128,67 @@ function toggleMode() {
       </div>
       <div v-if="branding.login?.text" class="login-welcome message-body" v-html="renderMarkdown(branding.login.text)" />
       <label v-if="isApp">
-        Adresse du serveur
+        {{ t('Adresse du serveur') }}
         <input v-model="form.server" inputmode="url" autocapitalize="off" autocomplete="url"
-          placeholder="ex. chat.mon-entreprise.fr" required @change="setServerUrl(form.server); loadConfig()" />
+          :placeholder="t('ex. chat.mon-entreprise.fr')" required @change="setServerUrl(form.server); loadConfig()" />
       </label>
-      <p v-if="cfg?.needsSetup" class="login-note">Premier démarrage : ce compte sera l'administrateur.</p>
+      <p v-if="cfg?.needsSetup" class="login-note">{{ t("Premier démarrage : ce compte sera l'administrateur.") }}</p>
       <p v-if="info" class="login-note">{{ info }}</p>
-      <p v-if="mode === 'forgot'" class="login-note">Indiquez votre identifiant ou votre adresse email : vous recevrez un lien pour choisir un nouveau mot de passe.</p>
-      <p v-if="mode === 'reset'" class="login-note">Choisissez votre nouveau mot de passe (8 caractères au moins).</p>
+      <p v-if="mode === 'forgot'" class="login-note">{{ t('Indiquez votre identifiant ou votre adresse email : vous recevrez un lien pour choisir un nouveau mot de passe.') }}</p>
+      <p v-if="mode === 'reset'" class="login-note">{{ t('Choisissez votre nouveau mot de passe (8 caractères au moins).') }}</p>
       <p v-if="invite?.error" class="form-error">{{ invite.error }}</p>
       <p v-else-if="mode === 'invite'" class="login-note">
-        Vous êtes invité{{ invite.note ? ` (${invite.note})` : '' }} : choisissez votre identifiant et votre mot de passe.
-        <template v-if="invite.guest"><br />Compte invité{{ invite.guestDays ? `, valable ${invite.guestDays} jours` : '' }} :
-          vous verrez seulement les canaux où l'on vous a ajouté.</template>
+        {{ invite.note
+          ? t('Vous êtes invité ({note}) : choisissez votre identifiant et votre mot de passe.', { note: invite.note })
+          : t('Vous êtes invité : choisissez votre identifiant et votre mot de passe.') }}
+        <template v-if="invite.guest"><br />{{ invite.guestDays
+          ? t("Compte invité, valable {n} jour : vous verrez seulement les canaux où l'on vous a ajouté. | Compte invité, valable {n} jours : vous verrez seulement les canaux où l'on vous a ajouté.", Number(invite.guestDays))
+          : t("Compte invité : vous verrez seulement les canaux où l'on vous a ajouté.") }}</template>
       </p>
       <template v-if="cfg?.sso && mode === 'login'">
-        <button type="button" class="btn sso-btn" @click="sso">Se connecter avec {{ cfg.sso.name }}</button>
-        <div class="login-or"><span>ou avec un identifiant</span></div>
+        <button type="button" class="btn sso-btn" @click="sso">{{ t('Se connecter avec {nom}', { nom: cfg.sso.name }) }}</button>
+        <div class="login-or"><span>{{ t('ou avec un identifiant') }}</span></div>
       </template>
       <template v-if="mode === 'code'">
-        <p class="muted small">Ouvrez votre application d'authentification et saisissez le code affiché pour
-          <strong>{{ form.username }}</strong>. Sans téléphone : un code de secours.</p>
-        <label>Code de vérification
+        <i18n-t keypath="Ouvrez votre application d'authentification et saisissez le code affiché pour {nom}. Sans téléphone : un code de secours." tag="p" class="muted small" scope="global">
+          <template #nom><strong>{{ form.username }}</strong></template>
+        </i18n-t>
+        <label>{{ t('Code de vérification') }}
           <input v-model="form.code" inputmode="numeric" autocomplete="one-time-code" autofocus maxlength="12" placeholder="123456" required />
         </label>
       </template>
       <label v-if="mode !== 'reset' && mode !== 'code'">
-        {{ mode === 'forgot' ? 'Identifiant ou adresse email' : 'Identifiant' }}
+        {{ mode === 'forgot' ? t('Identifiant ou adresse email') : t('Identifiant') }}
         <input v-model="form.username" :autofocus="!isApp || !!form.server" autocapitalize="off" autocomplete="username" required />
       </label>
       <label v-if="mode === 'invite'">
-        Adresse email{{ invite.emailRequired ? '' : ' (facultatif)' }}
+        {{ invite.emailRequired ? t('Adresse email') : t('Adresse email (facultatif)') }}
         <input v-if="invite.email" :value="invite.email" type="email" disabled />
         <input v-else v-model="form.email" type="email" autocomplete="email" :required="invite.emailRequired"
-          :placeholder="invite.emailDomains.length ? invite.emailDomains.map((d) => 'nom@' + d).join(' ou ') : ''" />
+          :placeholder="invite.emailDomains.length ? invite.emailDomains.map((d) => t('nom') + '@' + d).join(` ${t('ou')} `) : ''" />
       </label>
       <label v-if="mode === 'register' || mode === 'invite'">
-        Nom affiché
-        <input v-model="form.displayName" autocomplete="name" placeholder="Ex. Marie Dupont" />
+        {{ t('Nom affiché') }}
+        <input v-model="form.displayName" autocomplete="name" :placeholder="t('Ex. Marie Dupont')" />
       </label>
       <label v-if="mode !== 'forgot' && mode !== 'code'">
-        {{ mode === 'reset' ? 'Nouveau mot de passe' : 'Mot de passe' }}
+        {{ mode === 'reset' ? t('Nouveau mot de passe') : t('Mot de passe') }}
         <input v-model="form.password" type="password" :autocomplete="mode === 'login' ? 'current-password' : 'new-password'"
           :minlength="mode !== 'login' ? 8 : undefined" required />
       </label>
       <p v-if="error" class="form-error">{{ error }}</p>
       <button class="btn primary" :disabled="busy">
-        {{ { login: 'Se connecter', code: 'Valider', forgot: 'Recevoir le lien', reset: 'Changer le mot de passe' }[mode] ?? 'Créer le compte' }}
+        {{ { login: t('Se connecter'), code: t('Valider'), forgot: t('Recevoir le lien'), reset: t('Changer le mot de passe') }[mode] ?? t('Créer le compte') }}
       </button>
-      <button v-if="mode === 'login' && cfg?.mail" type="button" class="link" @click="mode = 'forgot'; info = ''">Mot de passe oublié ?</button>
-      <button v-if="mode === 'forgot' || mode === 'reset' || mode === 'code'" type="button" class="link" @click="mode = 'login'">Retour à la connexion</button>
-      <button v-if="mode === 'invite'" type="button" class="link" @click="mode = 'login'">J'ai déjà un compte</button>
+      <button v-if="mode === 'login' && cfg?.mail" type="button" class="link" @click="mode = 'forgot'; info = ''">{{ t('Mot de passe oublié ?') }}</button>
+      <button v-if="mode === 'forgot' || mode === 'reset' || mode === 'code'" type="button" class="link" @click="mode = 'login'">{{ t('Retour à la connexion') }}</button>
+      <button v-if="mode === 'invite'" type="button" class="link" @click="mode = 'login'">{{ t("J'ai déjà un compte") }}</button>
       <button v-else-if="cfg?.registration && !cfg.needsSetup && (mode === 'login' || mode === 'register')" type="button" class="link" @click="toggleMode">
-        {{ mode === 'login' ? 'Pas encore de compte ? Créer un compte' : "J'ai déjà un compte" }}
+        {{ mode === 'login' ? t('Pas encore de compte ? Créer un compte') : t("J'ai déjà un compte") }}
       </button>
+      <div class="login-lang" role="group" :aria-label="t('Langue')">
+        <button v-for="l in LANGS" :key="l.id" type="button" class="link" :lang="l.id" :aria-pressed="lang() === l.id" @click="setLang(l.id)">{{ l.label }}</button>
+      </div>
     </form>
   </div>
 </template>

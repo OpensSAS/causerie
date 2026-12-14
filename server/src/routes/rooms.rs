@@ -51,21 +51,19 @@ pub async fn browse(State(state): State<AppState>, user: AuthUser) -> AppResult<
     if user.is_guest() || !super::roles::has(&user, "browse-directory") {
         return Ok(Json(json!({ "rooms": [] })));
     }
-    let rows: Vec<(i64, String, String, i64, i64, bool, Option<String>)> = sqlx::query_as(
+    let rows: Vec<(i64, String, String, i64, i64)> = sqlx::query_as(
         "SELECT r.id, r.name, r.topic,
                 (SELECT COUNT(*) FROM room_members m WHERE m.room_id = r.id),
-                (SELECT COUNT(*) FROM room_members m WHERE m.room_id = r.id AND m.user_id = ?),
-                r.is_team, t.name
-         FROM rooms r LEFT JOIN rooms t ON t.id = r.team_id WHERE r.type = 'public' AND r.parent_id IS NULL ORDER BY r.name",
+                (SELECT COUNT(*) FROM room_members m WHERE m.room_id = r.id AND m.user_id = ?)
+         FROM rooms r WHERE r.type = 'public' AND r.parent_id IS NULL ORDER BY r.name",
     )
     .bind(user.id)
     .fetch_all(&state.db)
     .await?;
     let rooms: Vec<Value> = rows
         .into_iter()
-        .map(|(id, name, topic, members, joined, is_team, team)| {
-            json!({ "id": id, "name": name, "topic": topic, "memberCount": members, "joined": joined > 0,
-                    "isTeam": is_team, "teamName": team })
+        .map(|(id, name, topic, members, joined)| {
+            json!({ "id": id, "name": name, "topic": topic, "memberCount": members, "joined": joined > 0 })
         })
         .collect();
     Ok(Json(json!({ "rooms": rooms })))
@@ -82,15 +80,6 @@ pub struct NewRoom {
     kind: String,
     #[serde(default)]
     member_ids: Vec<i64>,
-    /// Créer une équipe (son canal principal).
-    #[serde(default)]
-    team: bool,
-    /// Créer le canal dans cette équipe.
-    #[serde(default)]
-    team_id: Option<i64>,
-    /// Canal d'équipe rejoint automatiquement par ses membres (propriétaires de l'équipe).
-    #[serde(default)]
-    auto_join: bool,
 }
 
 fn default_type() -> String {
@@ -105,43 +94,20 @@ pub async fn create(State(state): State<AppState>, user: AuthUser, body: Bytes) 
     if input.kind != "public" && input.kind != "private" {
         fail!(bad_request, "Type de salon invalide");
     }
-    super::roles::require(&user, if input.team { "create-team" } else if input.kind == "public" { "create-channel" } else { "create-private" })?;
+    super::roles::require(&user, if input.kind == "public" { "create-channel" } else { "create-private" })?;
     let name = clean_room_name(&input.name)?;
     if name_taken(&state, &name, None).await? {
         fail!(conflict, "Un salon porte déjà ce nom");
     }
     let topic = trimmed(&input.topic, 250, "Sujet")?;
-    let mut auto_join = false;
-    let mut team_members = Vec::new();
-    if let Some(team_id) = input.team_id {
-        if input.team {
-            fail!(bad_request, "Une équipe ne se crée pas dans une autre équipe");
-        }
-        let (team, member) = require_member(&state, team_id, user.id).await?;
-        if !team.is_team {
-            fail!(bad_request, "Ce salon n'est pas une équipe");
-        }
-        auto_join = input.auto_join && can_manage(&user, &team, &member);
-        if auto_join {
-            team_members = sqlx::query_scalar("SELECT user_id FROM room_members WHERE room_id = ?")
-                .bind(team_id)
-                .fetch_all(&state.db)
-                .await?;
-        }
-    }
 
     let mut tx = state.db.begin().await?;
-    let room_id = sqlx::query(
-        "INSERT INTO rooms (type, name, topic, created_by, created_at, is_team, team_id, auto_join) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-    )
+    let room_id = sqlx::query("INSERT INTO rooms (type, name, topic, created_by, created_at) VALUES (?, ?, ?, ?, ?)")
         .bind(&input.kind)
         .bind(&name)
         .bind(&topic)
         .bind(user.id)
         .bind(now_ms())
-        .bind(input.team)
-        .bind(input.team_id)
-        .bind(auto_join)
         .execute(&mut *tx)
         .await?
         .last_insert_id() as i64;
@@ -154,9 +120,6 @@ pub async fn create(State(state): State<AppState>, user: AuthUser, body: Bytes) 
         if exists.is_some() {
             add_member(&mut tx, room_id, *uid, "member").await?;
         }
-    }
-    for uid in team_members {
-        add_member(&mut tx, room_id, uid, "member").await?;
     }
     tx.commit().await?;
 
@@ -258,6 +221,8 @@ pub async fn open_dm(State(state): State<AppState>, user: AuthUser, body: Bytes)
 pub struct UpdateRoom {
     name: Option<String>,
     topic: Option<String>,
+    /// Bandeau affiché en haut du canal (vide : pas de bandeau).
+    announcement: Option<String>,
     read_only: Option<bool>,
     archived: Option<bool>,
     /// Rétention (administrateurs) : jours ; 0 garde tout ; -1 revient à la règle générale.
@@ -301,6 +266,10 @@ pub async fn update(State(state): State<AppState>, user: AuthUser, Path(id): Pat
         let topic = trimmed(&topic, 250, "Sujet")?;
         sqlx::query("UPDATE rooms SET topic = ? WHERE id = ?").bind(topic).bind(id).execute(&state.db).await?;
     }
+    if let Some(text) = input.announcement {
+        let text = trimmed(&text, 1000, "Annonce")?;
+        sqlx::query("UPDATE rooms SET announcement = ? WHERE id = ?").bind(text).bind(id).execute(&state.db).await?;
+    }
     push_room_state(&state, id, None).await;
     Ok(Json(json!({ "room": view(&state, id, user.id).await? })))
 }
@@ -327,21 +296,28 @@ pub async fn join(State(state): State<AppState>, user: AuthUser, Path(id): Path<
     if user.is_guest() {
         fail!(forbidden, "Action réservée aux membres (pas aux invités)");
     }
-    let room = get_room(&state, id).await?;
-    if !room.as_ref().is_some_and(|r| r.kind == "public") {
+    let Some(room) = get_room(&state, id).await? else { fail!(not_found, "Salon introuvable") };
+    // Canal privé d'une de ses équipes : il lui est proposé, il peut y entrer.
+    let offered: bool = room.kind == "private"
+        && sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM group_rooms gr JOIN group_members gm ON gm.group_id = gr.group_id
+                           WHERE gr.room_id = ? AND gm.user_id = ?)",
+        )
+        .bind(id)
+        .bind(user.id)
+        .fetch_one(&state.db)
+        .await?;
+    if (room.kind != "public" && !offered) || room.archived {
         fail!(not_found, "Salon introuvable");
     }
     // Discussion publique : ouverte aux membres du salon d'origine.
-    if let Some(parent) = room.as_ref().and_then(|r| r.parent_id) {
+    if let Some(parent) = room.parent_id {
         require_member(&state, parent, user.id).await?;
     }
     let mut conn = state.db.acquire().await?;
     add_member(&mut conn, id, user.id, "member").await?;
     drop(conn);
     push_room_state(&state, id, None).await;
-    if room.is_some_and(|r| r.is_team) {
-        super::teams::join_auto(&state, id, user.id).await?;
-    }
     Ok(Json(json!({ "room": view(&state, id, user.id).await? })))
 }
 
@@ -411,9 +387,6 @@ pub async fn add_member_route(State(state): State<AppState>, user: AuthUser, Pat
     add_member(&mut conn, id, input.user_id, "member").await?;
     drop(conn);
     push_room_state(&state, id, None).await;
-    if room.is_team {
-        super::teams::join_auto(&state, id, input.user_id).await?;
-    }
     Ok(ok())
 }
 

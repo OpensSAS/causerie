@@ -6,6 +6,7 @@ import { computed, ref, watch } from 'vue';
 import { absolute } from '../api.js';
 import { fetchPreview } from '../store.js';
 import Icon from './Icon.vue';
+import { t } from '../i18n.js';
 
 const props = defineProps({ url: String });
 const preview = ref(null);
@@ -54,22 +55,22 @@ const embed = computed(() => (youtube.value
 
 const ticket = computed(() => preview.value?.ticket ?? null);
 const STATES = {
-  open: ['Ouvert', 'open'], draft: ['Brouillon', 'draft'], merged: ['Fusionné', 'merged'],
-  closed: ['Fermé', 'closed'], not_planned: ['Fermé, non prévu', 'closed'],
+  open: [t('Ouvert'), 'open'], draft: [t('Brouillon'), 'draft'], merged: [t('Fusionné'), 'merged'],
+  closed: [t('Fermé'), 'closed'], not_planned: [t('Fermé, non prévu'), 'closed'],
 };
 const ticketState = computed(() => {
   const s = ticket.value?.state;
   // Ticket fermé « terminé » : violet comme sur GitHub ; demande de fusion fermée sans fusion : rouge.
-  if (s === 'closed' && ticket.value.kind === 'issue') return ['Terminé', 'merged'];
+  if (s === 'closed' && ticket.value.kind === 'issue') return [t('Terminé'), 'merged'];
   return STATES[s] ?? [s, 'closed'];
 });
 </script>
 
 <template>
   <div v-if="youtube && preview" class="link-preview video-preview">
-    <iframe v-if="playing" :src="embed" :title="preview.title || 'Vidéo YouTube'" allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+    <iframe v-if="playing" :src="embed" :title="preview.title || t('Vidéo YouTube')" allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
       allowfullscreen referrerpolicy="strict-origin-when-cross-origin" />
-    <button v-else class="video-poster" :title="`Lire : ${preview.title}`" @click="playing = true">
+    <button v-else class="video-poster" :title="t('Lire : {titre}', { titre: preview.title })" @click="playing = true">
       <img v-if="preview.image && imageOk" :src="absolute(preview.image)" alt="" loading="lazy" @error="imageOk = false" />
       <span class="video-play"><Icon name="play" :size="26" /></span>
     </button>
@@ -88,8 +89,8 @@ const ticketState = computed(() => {
         {{ preview.title }} <span class="muted">{{ ticket.kind === 'pull' && ticket.forge === 'GitLab' ? '!' : '#' }}{{ ticket.number }}</span>
       </strong>
       <span class="lp-desc">
-        {{ ticket.kind === 'pull' ? 'Demande de fusion' : 'Ticket' }}<template v-if="ticket.author"> de {{ ticket.author }}</template>
-        <template v-if="ticket.comments"> · {{ ticket.comments }} commentaire{{ ticket.comments > 1 ? 's' : '' }}</template>
+        <template v-if="ticket.author">{{ ticket.kind === 'pull' ? t('Demande de fusion de {auteur}', { auteur: ticket.author }) : t('Ticket de {auteur}', { auteur: ticket.author }) }}</template><template v-else>{{ ticket.kind === 'pull' ? t('Demande de fusion') : t('Ticket') }}</template>
+        <template v-if="ticket.comments"> · {{ t('{n} commentaire | {n} commentaires', ticket.comments) }}</template>
       </span>
       <span v-if="ticket.labels?.length" class="ticket-labels">
         <span v-for="l in ticket.labels" :key="l" class="ticket-label">{{ l }}</span>

@@ -32,7 +32,7 @@ use crate::{
 static MENTION_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?:^|[^\p{L}\p{N}_@])@([A-Za-z0-9._-]{2,32})").unwrap());
 
-/// Membres du salon mentionnés dans le texte (@identifiant, @all, @here, @tous).
+/// Membres du salon mentionnés dans le texte (@identifiant, @équipe, @all, @here, @tous).
 async fn extract_mentions(conn: &mut MySqlConnection, body: &str, room_id: i64) -> AppResult<Vec<i64>> {
     let mut names: Vec<String> = Vec::new();
     let mut everyone = false;
@@ -53,9 +53,23 @@ async fn extract_mentions(conn: &mut MySqlConnection, body: &str, room_id: i64) 
     .bind(room_id)
     .fetch_all(&mut *conn)
     .await?;
+    // Équipe mentionnée par son identifiant : ses membres présents dans le salon.
+    let mut team_members: Vec<i64> = Vec::new();
+    if !everyone && !names.is_empty() {
+        let sql = format!(
+            "SELECT DISTINCT gm.user_id FROM user_groups g JOIN group_members gm ON gm.group_id = g.id
+             WHERE g.handle IN ({})",
+            crate::model::placeholders(names.len())
+        );
+        let mut q = sqlx::query_scalar::<_, i64>(&sql).persistent(false);
+        for name in &names {
+            q = q.bind(name);
+        }
+        team_members = q.fetch_all(&mut *conn).await?;
+    }
     Ok(members
         .into_iter()
-        .filter(|(_, username)| everyone || names.contains(&username.to_lowercase()))
+        .filter(|(id, username)| everyone || names.contains(&username.to_lowercase()) || team_members.contains(id))
         .map(|(id, _)| id)
         .collect())
 }

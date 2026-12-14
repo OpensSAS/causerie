@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { api } from '../api.js';
 import { state, toast } from '../store.js';
+import { t } from '../i18n.js';
 import PanelHead from './PanelHead.vue';
 import MessageResults from './MessageResults.vue';
 
@@ -55,28 +56,28 @@ function clearFilters() {
 </script>
 
 <template>
-  <PanelHead title="Recherche" />
+  <PanelHead :title="t('Recherche')" />
   <div class="panel-body">
-    <input ref="field" v-model="query" class="search-input" placeholder="Rechercher dans les messages" />
+    <input ref="field" v-model="query" class="search-input" :placeholder="t('Rechercher dans les messages')" />
     <div class="segmented">
-      <button :class="{ active: scope === 'room' }" :disabled="!state.currentRoomId" @click="scope = 'room'">Cette conversation</button>
-      <button :class="{ active: scope === 'all' }" @click="scope = 'all'">Partout</button>
+      <button :class="{ active: scope === 'room' }" :disabled="!state.currentRoomId" @click="scope = 'room'">{{ t('Cette conversation') }}</button>
+      <button :class="{ active: scope === 'all' }" @click="scope = 'all'">{{ t('Partout') }}</button>
     </div>
     <div class="search-filters">
-      <select v-model="author" aria-label="Auteur">
-        <option value="">Tous les auteurs</option>
+      <select v-model="author" :aria-label="t('Auteur')">
+        <option value="">{{ t('Tous les auteurs') }}</option>
         <option v-for="u in people" :key="u.id" :value="u.id">{{ u.displayName }}</option>
       </select>
-      <select v-model="period" aria-label="Période">
-        <option value="">Toutes les dates</option>
-        <option value="7">7 derniers jours</option>
-        <option value="30">30 derniers jours</option>
-        <option value="365">Cette année</option>
+      <select v-model="period" :aria-label="t('Période')">
+        <option value="">{{ t('Toutes les dates') }}</option>
+        <option value="7">{{ t('7 derniers jours') }}</option>
+        <option value="30">{{ t('30 derniers jours') }}</option>
+        <option value="365">{{ t('Cette année') }}</option>
       </select>
-      <label class="check"><input v-model="hasFile" type="checkbox" /> Avec fichier</label>
-      <button v-if="filtered" class="link-btn" @click="clearFilters">Effacer les filtres</button>
+      <label class="check"><input v-model="hasFile" type="checkbox" /> {{ t('Avec fichier') }}</label>
+      <button v-if="filtered" class="link-btn" @click="clearFilters">{{ t('Effacer les filtres') }}</button>
     </div>
-    <p v-if="results && !results.length" class="muted">Aucun résultat.</p>
+    <p v-if="results && !results.length" class="muted">{{ t('Aucun résultat.') }}</p>
     <MessageResults :messages="results ?? []" />
   </div>
 </template>

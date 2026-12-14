@@ -1,6 +1,7 @@
 <script setup>
 import { computed, nextTick, ref, watch } from 'vue';
 import { state, canModerate, setFollowing, attempt, postBlockedReason } from '../store.js';
+import { t } from '../i18n.js';
 import Icon from './Icon.vue';
 import PanelHead from './PanelHead.vue';
 import Message from './Message.vue';
@@ -28,22 +29,22 @@ const threadBlocked = computed(() => postBlockedReason(state.rooms[thread.value?
 </script>
 
 <template>
-  <PanelHead title="Fil de discussion">
+  <PanelHead :title="t('Fil de discussion')">
     <button v-if="thread" class="icon-btn" :class="{ on: thread.following }"
-      :title="thread.following ? 'Ne plus suivre ce fil' : 'Suivre ce fil'"
+      :title="thread.following ? t('Ne plus suivre ce fil') : t('Suivre ce fil')"
       @click="attempt(() => setFollowing(rootId, !thread.following))">
       <Icon name="bell" />
     </button>
   </PanelHead>
-  <div v-if="!thread" class="loading">Chargement…</div>
+  <div v-if="!thread" class="loading">{{ t('Chargement…') }}</div>
   <template v-else>
     <div ref="scroller" class="thread-scroll">
       <Message :message="thread.root" in-thread :can-moderate="moderate" />
-      <div class="thread-count">{{ count }} réponse{{ count > 1 ? 's' : '' }}</div>
+      <div class="thread-count">{{ t('{n} réponse | {n} réponses', count) }}</div>
       <Message v-for="(m, i) in thread.replies" :key="m.id" :message="m" in-thread :compact="compact(i)" :can-moderate="moderate" />
     </div>
     <TypingLine :room-id="thread.root.roomId" :parent-id="rootId" />
     <p v-if="threadBlocked" class="composer-blocked">{{ threadBlocked }}</p>
-    <Composer v-else :room-id="thread.root.roomId" :parent-id="rootId" placeholder="Répondre dans le fil" :last-own-message-id="lastOwn" />
+    <Composer v-else :room-id="thread.root.roomId" :parent-id="rootId" :placeholder="t('Répondre dans le fil')" :last-own-message-id="lastOwn" />
   </template>
 </template>

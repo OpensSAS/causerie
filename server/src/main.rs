@@ -57,6 +57,9 @@ async fn main() {
         limits: Arc::new(limits::Limits::default()),
     };
 
+    if let Err(e) = routes::groups::ensure_handles(&state).await {
+        tracing::warn!("équipes : {}", e.message);
+    }
     if let Err(e) = routes::roles::load(&state).await {
         tracing::warn!("rôles : {}", e.message);
     }

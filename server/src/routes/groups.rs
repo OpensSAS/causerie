@@ -1,9 +1,10 @@
-//! Groupes d'utilisateurs (administration) et synchronisation avec les groupes du SSO.
+//! Équipes (administration) et synchronisation avec les groupes du SSO.
 //!
-//! Un groupe réunit des personnes, ajoutées à la main ou d'après le SSO : à chaque connexion SSO,
-//! les groupes du jeton (revendication « groups » par défaut) sont comparés au « nom SSO » des groupes.
-//! Un groupe peut être lié à des canaux et à des équipes : ses membres en font partie d'office,
-//! et en sont retirés quand ils ne font plus partie d'aucun groupe lié.
+//! Une équipe (table `user_groups`) réunit des personnes, ajoutées à la main ou d'après le SSO : à chaque
+//! connexion SSO, les groupes du jeton (revendication « groups » par défaut) sont comparés au « nom SSO »
+//! des équipes. Une équipe a des canaux (`group_rooms`) : ceux « rejoints d'office » reçoivent ses membres,
+//! qui en sortent quand plus aucune de leurs équipes ne les y fait entrer ; les autres leur sont proposés.
+//! Elle se mentionne par son identifiant (`handle`). Côté membres : voir `teams.rs`.
 
 use std::collections::HashSet;
 
@@ -32,27 +33,97 @@ async fn sso_claim(state: &AppState) -> AppResult<String> {
     Ok(v["ssoClaim"].as_str().filter(|c| !c.is_empty()).unwrap_or("groups").to_string())
 }
 
-/// Met à jour les canaux d'un utilisateur d'après ses groupes.
+/// Identifiant de mention tiré d'un nom : minuscules, sans accents, tirets à la place du reste.
+fn slug(name: &str) -> String {
+    let mut out = String::new();
+    for c in name.to_lowercase().chars() {
+        let plain = match c {
+            'à' | 'â' | 'ä' | 'á' | 'ã' => "a",
+            'ç' => "c",
+            'é' | 'è' | 'ê' | 'ë' => "e",
+            'î' | 'ï' | 'í' => "i",
+            'ô' | 'ö' | 'ó' | 'õ' => "o",
+            'ù' | 'û' | 'ü' | 'ú' => "u",
+            'ÿ' => "y",
+            'ñ' => "n",
+            'œ' => "oe",
+            'æ' => "ae",
+            _ => "",
+        };
+        if !plain.is_empty() {
+            out.push_str(plain);
+        } else if c.is_ascii_alphanumeric() || c == '.' || c == '_' {
+            out.push(c);
+        } else if !out.ends_with('-') {
+            out.push('-');
+        }
+    }
+    let out: String = out.trim_matches(|c| c == '-' || c == '.' || c == '_').chars().take(28).collect();
+    let out = out.trim_end_matches('-').to_string();
+    if out.len() < 2 { format!("equipe-{out}").trim_end_matches('-').to_string() } else { out }
+}
+
+/// L'identifiant est-il pris : mot réservé, autre équipe, ou identifiant d'un compte ?
+async fn handle_taken(state: &AppState, handle: &str, except: i64) -> AppResult<bool> {
+    if matches!(handle, "all" | "here" | "tous") {
+        return Ok(true);
+    }
+    let team: Option<i64> = sqlx::query_scalar("SELECT id FROM user_groups WHERE handle = ? AND id <> ?")
+        .bind(handle)
+        .bind(except)
+        .fetch_optional(&state.db)
+        .await?;
+    let user: Option<i64> = sqlx::query_scalar("SELECT id FROM users WHERE username = ?").bind(handle).fetch_optional(&state.db).await?;
+    Ok(team.is_some() || user.is_some())
+}
+
+/// Premier identifiant libre à partir du nom (« compta », puis « compta-2 »…).
+async fn free_handle(state: &AppState, name: &str, except: i64) -> AppResult<String> {
+    let base = slug(name);
+    let mut handle = base.clone();
+    let mut n = 1;
+    while handle_taken(state, &handle, except).await? {
+        n += 1;
+        handle = format!("{base}-{n}");
+    }
+    Ok(handle)
+}
+
+/// Au démarrage : donne un identifiant aux équipes qui n'en ont pas (équipes d'avant la fusion).
+pub async fn ensure_handles(state: &AppState) -> AppResult<()> {
+    let rows: Vec<(i64, String)> = sqlx::query_as("SELECT id, name FROM user_groups WHERE handle IS NULL").fetch_all(&state.db).await?;
+    for (id, name) in rows {
+        let handle = free_handle(state, &name, id).await?;
+        sqlx::query("UPDATE user_groups SET handle = ? WHERE id = ?").bind(handle).bind(id).execute(&state.db).await?;
+    }
+    Ok(())
+}
+
+/// Les équipes ont changé : les applications rechargent leur liste (mentions, annuaire).
+async fn announce(state: &AppState) {
+    state.hub.broadcast(&json!({ "type": "teams.changed" })).await;
+}
+
+/// Met à jour les canaux de tous les membres d'une équipe.
+pub async fn sync_group(state: &AppState, group_id: i64) -> AppResult<()> {
+    // Tous ceux que ce canal concerne : les membres de l'équipe, et ceux qu'une équipe a fait entrer quelque part.
+    let mut ids: HashSet<i64> = group_member_ids(state, group_id).await?.into_iter().collect();
+    let via: Vec<i64> = sqlx::query_scalar("SELECT DISTINCT user_id FROM room_members WHERE via_group").fetch_all(&state.db).await?;
+    ids.extend(via);
+    sync_users(state, ids).await
+}
+
+/// Met à jour les canaux d'un utilisateur d'après ses équipes.
 pub async fn sync_user(state: &AppState, user_id: i64) -> AppResult<()> {
     let linked: Vec<i64> = sqlx::query_scalar(
         "SELECT DISTINCT gr.room_id FROM group_rooms gr JOIN group_members gm ON gm.group_id = gr.group_id
          JOIN users u ON u.id = gm.user_id
-         WHERE gm.user_id = ? AND u.disabled = FALSE",
+         WHERE gm.user_id = ? AND u.disabled = FALSE AND gr.auto_join",
     )
     .bind(user_id)
     .fetch_all(&state.db)
     .await?;
-    let mut target: HashSet<i64> = linked.iter().copied().collect();
-    // Équipe liée : son canal principal et ses canaux rejoints automatiquement.
-    if !linked.is_empty() {
-        let list = crate::model::placeholders(linked.len());
-        let sql = format!("SELECT id FROM rooms WHERE auto_join AND team_id IN ({list})");
-        let mut q = sqlx::query_scalar::<_, i64>(&sql).persistent(false);
-        for id in &linked {
-            q = q.bind(id);
-        }
-        target.extend(q.fetch_all(&state.db).await?);
-    }
+    let target: HashSet<i64> = linked.iter().copied().collect();
 
     let mut changed = Vec::new();
     for room_id in &target {
@@ -81,7 +152,7 @@ pub async fn sync_user(state: &AppState, user_id: i64) -> AppResult<()> {
             changed.push(*room_id);
         }
     }
-    // Ajouté par un groupe, mais plus couvert par aucun : retiré.
+    // Entré par une équipe, mais plus aucune ne l'y fait entrer : retiré.
     let via: Vec<i64> = sqlx::query_scalar("SELECT room_id FROM room_members WHERE user_id = ? AND via_group")
         .bind(user_id)
         .fetch_all(&state.db)
@@ -154,28 +225,30 @@ pub async fn sync_sso(state: &AppState, user_id: i64, claims: &Value) -> AppResu
 /* ------------------------------ Administration ------------------------------ */
 
 async fn group_json(state: &AppState, id: i64) -> AppResult<Value> {
-    let (name, description, sso_name): (String, String, Option<String>) =
-        sqlx::query_as("SELECT name, description, sso_name FROM user_groups WHERE id = ?")
+    let (name, description, sso_name, handle): (String, String, Option<String>, Option<String>) =
+        sqlx::query_as("SELECT name, description, sso_name, handle FROM user_groups WHERE id = ?")
             .bind(id)
             .fetch_optional(&state.db)
             .await?
-            .ok_or_else(|| AppError::not_found("Groupe introuvable"))?;
+            .ok_or_else(|| AppError::not_found("Équipe introuvable"))?;
     let counts: (i64, i64) = sqlx::query_as(
         "SELECT COUNT(*), CAST(COALESCE(SUM(source = 'sso'), 0) AS SIGNED) FROM group_members WHERE group_id = ?",
     )
     .bind(id)
     .fetch_one(&state.db)
     .await?;
-    let rooms: Vec<(i64, String, bool)> = sqlx::query_as(
-        "SELECT r.id, r.name, r.is_team FROM group_rooms gr JOIN rooms r ON r.id = gr.room_id WHERE gr.group_id = ? ORDER BY r.name",
+    let rooms: Vec<(i64, String, String, bool)> = sqlx::query_as(
+        "SELECT r.id, r.name, r.type, gr.auto_join FROM group_rooms gr JOIN rooms r ON r.id = gr.room_id WHERE gr.group_id = ? ORDER BY r.name",
     )
     .bind(id)
     .fetch_all(&state.db)
     .await?;
     Ok(json!({
-        "id": id, "name": name, "description": description, "ssoName": sso_name,
+        "id": id, "name": name, "handle": handle, "description": description, "ssoName": sso_name,
         "memberCount": counts.0, "ssoMemberCount": counts.1,
-        "rooms": rooms.into_iter().map(|(id, name, team)| json!({ "id": id, "name": name, "isTeam": team })).collect::<Vec<_>>(),
+        "rooms": rooms.into_iter()
+            .map(|(id, name, kind, auto)| json!({ "id": id, "name": name, "type": kind, "autoJoin": auto }))
+            .collect::<Vec<_>>(),
     }))
 }
 
@@ -194,16 +267,31 @@ pub async fn list(State(state): State<AppState>, _admin: AdminUser) -> AppResult
 pub struct GroupInput {
     name: Option<String>,
     description: Option<String>,
+    /// Identifiant de mention (@compta).
+    handle: Option<String>,
     /// Chaîne vide : pas de lien avec le SSO.
     sso_name: Option<String>,
-    room_ids: Option<Vec<i64>>,
+    /// Canaux de l'équipe ; `auto_join` : ses membres y entrent d'office.
+    rooms: Option<Vec<RoomLink>>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoomLink {
+    id: i64,
+    #[serde(default = "yes")]
+    auto_join: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 async fn apply(state: &AppState, id: i64, input: &GroupInput) -> AppResult<()> {
     if let Some(name) = &input.name {
         let name = trimmed(name, 60, "Nom")?;
         if name.is_empty() {
-            fail!(bad_request, "Nom du groupe manquant");
+            fail!(bad_request, "Nom de l'équipe manquant");
         }
         let taken: Option<i64> = sqlx::query_scalar("SELECT id FROM user_groups WHERE name = ? AND id <> ?")
             .bind(&name)
@@ -211,9 +299,22 @@ async fn apply(state: &AppState, id: i64, input: &GroupInput) -> AppResult<()> {
             .fetch_optional(&state.db)
             .await?;
         if taken.is_some() {
-            fail!(conflict, "Un groupe porte déjà ce nom");
+            fail!(conflict, "Une équipe porte déjà ce nom");
         }
         sqlx::query("UPDATE user_groups SET name = ? WHERE id = ?").bind(name).bind(id).execute(&state.db).await?;
+    }
+    if let Some(handle) = &input.handle {
+        let handle = trimmed(handle, 32, "Identifiant")?.trim_start_matches('@').to_lowercase();
+        let valid = handle.len() >= 2
+            && handle.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"._-".contains(&b))
+            && handle.as_bytes()[0].is_ascii_alphanumeric();
+        if !valid {
+            fail!(bad_request, "Identifiant invalide : 2 à 32 caractères, lettres sans accent, chiffres, . _ -");
+        }
+        if handle_taken(state, &handle, id).await? {
+            fail!(conflict, "Cet identifiant est déjà pris (par une équipe, un compte ou un mot réservé)");
+        }
+        sqlx::query("UPDATE user_groups SET handle = ? WHERE id = ?").bind(handle).bind(id).execute(&state.db).await?;
     }
     if let Some(d) = &input.description {
         sqlx::query("UPDATE user_groups SET description = ? WHERE id = ?")
@@ -232,7 +333,7 @@ async fn apply(state: &AppState, id: i64, input: &GroupInput) -> AppResult<()> {
                 .fetch_optional(&state.db)
                 .await?;
             if taken.is_some() {
-                fail!(conflict, "Un autre groupe est déjà lié à ce groupe SSO");
+                fail!(conflict, "Une autre équipe est déjà liée à ce groupe SSO");
             }
         }
         let old: Option<String> = sqlx::query_scalar("SELECT sso_name FROM user_groups WHERE id = ?").bind(id).fetch_one(&state.db).await?;
@@ -242,18 +343,22 @@ async fn apply(state: &AppState, id: i64, input: &GroupInput) -> AppResult<()> {
             sqlx::query("DELETE FROM group_members WHERE group_id = ? AND source = 'sso'").bind(id).execute(&state.db).await?;
         }
     }
-    if let Some(room_ids) = &input.room_ids {
-        if room_ids.len() > 200 {
+    if let Some(rooms) = &input.rooms {
+        if rooms.len() > 200 {
             fail!(bad_request, "200 canaux au plus");
         }
         let mut tx = state.db.begin().await?;
         sqlx::query("DELETE FROM group_rooms WHERE group_id = ?").bind(id).execute(&mut *tx).await?;
-        for rid in room_ids {
-            sqlx::query("INSERT IGNORE INTO group_rooms (group_id, room_id) SELECT ?, id FROM rooms WHERE id = ? AND type <> 'dm'")
-                .bind(id)
-                .bind(rid)
-                .execute(&mut *tx)
-                .await?;
+        for link in rooms {
+            sqlx::query(
+                "INSERT IGNORE INTO group_rooms (group_id, room_id, auto_join)
+                 SELECT ?, id, ? FROM rooms WHERE id = ? AND type <> 'dm' AND parent_id IS NULL",
+            )
+            .bind(id)
+            .bind(link.auto_join)
+            .bind(link.id)
+            .execute(&mut *tx)
+            .await?;
         }
         tx.commit().await?;
     }
@@ -265,14 +370,16 @@ pub async fn create(State(state): State<AppState>, _admin: AdminUser, body: Byte
     let input: GroupInput = parse(&body)?;
     let name = trimmed(input.name.as_deref().unwrap_or(""), 60, "Nom")?;
     if name.is_empty() {
-        fail!(bad_request, "Nom du groupe manquant");
+        fail!(bad_request, "Nom de l'équipe manquant");
     }
     let exists: Option<i64> = sqlx::query_scalar("SELECT id FROM user_groups WHERE name = ?").bind(&name).fetch_optional(&state.db).await?;
     if exists.is_some() {
-        fail!(conflict, "Un groupe porte déjà ce nom");
+        fail!(conflict, "Une équipe porte déjà ce nom");
     }
-    let id = sqlx::query("INSERT INTO user_groups (name, created_at) VALUES (?, ?)")
+    let handle = free_handle(&state, &name, 0).await?;
+    let id = sqlx::query("INSERT INTO user_groups (name, handle, created_at) VALUES (?, ?, ?)")
         .bind(&name)
+        .bind(handle)
         .bind(now_ms())
         .execute(&state.db)
         .await?
@@ -281,6 +388,8 @@ pub async fn create(State(state): State<AppState>, _admin: AdminUser, body: Byte
         sqlx::query("DELETE FROM user_groups WHERE id = ?").bind(id).execute(&state.db).await?;
         return Err(e);
     }
+    sync_group(&state, id).await?;
+    announce(&state).await;
     Ok(Json(json!({ "group": group_json(&state, id).await? })))
 }
 
@@ -291,6 +400,8 @@ pub async fn update(State(state): State<AppState>, _admin: AdminUser, Path(id): 
     group_json(&state, id).await?;
     apply(&state, id, &input).await?;
     sync_users(&state, before).await?;
+    sync_group(&state, id).await?;
+    announce(&state).await;
     Ok(Json(json!({ "group": group_json(&state, id).await? })))
 }
 
@@ -299,6 +410,7 @@ pub async fn remove(State(state): State<AppState>, _admin: AdminUser, Path(id): 
     let members = group_member_ids(&state, id).await?;
     sqlx::query("DELETE FROM user_groups WHERE id = ?").bind(id).execute(&state.db).await?;
     sync_users(&state, members).await?;
+    announce(&state).await;
     Ok(ok())
 }
 
@@ -340,6 +452,7 @@ pub async fn add_members(State(state): State<AppState>, _admin: AdminUser, Path(
         .await?;
     }
     sync_users(&state, input.user_ids.iter().copied().take(1000)).await?;
+    announce(&state).await;
     Ok(Json(json!({ "group": group_json(&state, id).await? })))
 }
 
@@ -347,6 +460,7 @@ pub async fn add_members(State(state): State<AppState>, _admin: AdminUser, Path(
 pub async fn remove_member(State(state): State<AppState>, _admin: AdminUser, Path((id, user_id)): Path<(i64, i64)>) -> AppResult<Json<Value>> {
     sqlx::query("DELETE FROM group_members WHERE group_id = ? AND user_id = ?").bind(id).bind(user_id).execute(&state.db).await?;
     sync_user(&state, user_id).await?;
+    announce(&state).await;
     Ok(Json(json!({ "group": group_json(&state, id).await? })))
 }
 
@@ -370,17 +484,13 @@ pub async fn settings(State(state): State<AppState>, _admin: AdminUser, body: By
     Ok(ok())
 }
 
-/// GET /api/admin/rooms : tous les canaux et équipes (privés compris), pour les lier à un groupe.
+/// GET /api/admin/rooms : tous les canaux (privés compris), pour les donner à une équipe.
 pub async fn all_rooms(State(state): State<AppState>, _admin: AdminUser) -> AppResult<Json<Value>> {
-    let rows: Vec<(i64, String, String, bool, Option<String>)> = sqlx::query_as(
-        "SELECT r.id, r.name, r.type, r.is_team, t.name FROM rooms r LEFT JOIN rooms t ON t.id = r.team_id
-         WHERE r.type <> 'dm' AND r.archived = FALSE ORDER BY r.is_team DESC, r.name",
+    let rows: Vec<(i64, String, String)> = sqlx::query_as(
+        "SELECT id, name, type FROM rooms WHERE type <> 'dm' AND parent_id IS NULL AND archived = FALSE ORDER BY name",
     )
     .fetch_all(&state.db)
     .await?;
-    let rooms: Vec<Value> = rows
-        .into_iter()
-        .map(|(id, name, kind, team, team_name)| json!({ "id": id, "name": name, "type": kind, "isTeam": team, "teamName": team_name }))
-        .collect();
+    let rooms: Vec<Value> = rows.into_iter().map(|(id, name, kind)| json!({ "id": id, "name": name, "type": kind })).collect();
     Ok(Json(json!({ "rooms": rooms })))
 }

@@ -1,5 +1,7 @@
 // Emojis courants, par catégorie, avec des mots-clés en français pour la recherche.
 // Format : « emoji mot-clé mot-clé… » séparés par « | ».
+import { t } from './i18n.js';
+
 const RAW = {
   'Visages': `😀 sourire content heureux|😃 sourire joie|😄 rire sourire|😁 rire dents|😆 mdr rire|😅 gêne sueur ouf|🤣 mdr pleurer rire|😂 rire larmes mdr|🙂 sourire léger|🙃 inversé ironie|😉 clin oeil|😊 timide content|😇 ange innocent|🥰 amour coeurs|😍 amoureux yeux coeur|🤩 étoiles waouh|😘 bisou|😗 bisou|😚 bisou|😋 miam délicieux|😛 langue|😜 langue clin|🤪 fou dingue|😝 langue|🤑 argent|🤗 câlin|🤭 oups main|🤫 chut silence|🤔 réfléchir hmm|🤐 bouche cousue|🤨 sourcil doute|😐 neutre|😑 blasé|😶 sans voix|😏 narquois|😒 agacé|🙄 yeux ciel|😬 grimace gêne|😮‍💨 souffle soupir|🤥 menteur|😌 soulagé|😔 triste pensif|😪 sommeil|🤤 baver|😴 dormir dodo|😷 masque malade|🤒 malade fièvre|🤕 blessé|🤢 nausée|🤮 vomir|🤧 éternuer rhume|🥵 chaud canicule|🥶 froid gel|🥴 étourdi|😵 ko|🤯 explosion cerveau choc|🤠 cowboy|🥳 fête anniversaire|😎 cool lunettes|🤓 intello|🧐 monocle examiner|😕 confus|😟 inquiet|🙁 triste|😮 surpris oh|😯 étonné|😲 stupéfait|😳 rougir gêné|🥺 supplier yeux|😦 inquiet|😧 angoisse|😨 peur|😰 anxieux|😥 déçu soulagé|😢 pleurer triste|😭 sanglot pleurer|😱 cri peur horreur|😖 confus|😣 persévérer|😞 déçu|😓 sueur|😩 épuisé|😫 fatigué|🥱 bâiller ennui|😤 frustré colère|😡 colère rouge|😠 fâché|🤬 jurer insulte|😈 diable malin|💀 mort crâne|💩 caca|🤡 clown|👻 fantôme|👽 extraterrestre|🤖 robot|😺 chat sourire|😹 chat rire|😻 chat amour|🙈 singe voir|🙉 singe entendre|🙊 singe parler`,
   'Gestes': `👍 pouce ok oui bien|👎 pouce bas non|👌 ok parfait|🤌 italien|✌️ paix victoire|🤞 croiser doigts chance|🤟 love|🤘 rock|🤙 appelle|👈 gauche|👉 droite|👆 haut|👇 bas|☝️ index attention|✋ main stop|🤚 main|🖐️ main|🖖 vulcain|👋 salut coucou bonjour|🤝 accord poignée main|👏 bravo applaudir|🙌 hourra|👐 mains|🤲 paumes|🙏 merci prier svp|✍️ écrire|💪 force muscle|🦾 bras|🫶 coeur mains|👀 yeux regarder|👁️ oeil|🧠 cerveau|🫡 salut respect|🤷 sais pas bof|🤦 facepalm consterné|🙋 main levée moi|🙅 non refus|🙆 ok d'accord|💁 info|🙇 excuses courbette|🧑‍💻 développeur ordinateur|👨‍💼 bureau|🏃 courir|🚶 marcher|💃 danser|🕺 danser`,
@@ -12,7 +14,7 @@ const RAW = {
 };
 
 export const EMOJI_CATEGORIES = Object.entries(RAW).map(([name, list]) => ({
-  name,
+  name: t(name),
   emojis: list.split('|').map((entry) => {
     const [emoji, ...words] = entry.trim().split(/\s+/);
     return { emoji, words: words.join(' ') };

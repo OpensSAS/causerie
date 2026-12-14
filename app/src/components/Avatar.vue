@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue';
 import { absolute } from '../api.js';
 import { avatarColor } from '../format.js';
+import { t } from '../i18n.js';
 
 const props = defineProps({
   user: Object,
@@ -10,7 +11,7 @@ const props = defineProps({
   online: { type: Boolean, default: undefined },
 });
 
-const LABELS = { online: 'En ligne', away: 'Absent', busy: 'Occupé', offline: 'Hors ligne' };
+const LABELS = { online: t('En ligne'), away: t('Absent'), busy: t('Occupé'), offline: t('Hors ligne') };
 
 const initials = computed(() => {
   const name = props.user?.displayName || props.user?.username || '?';

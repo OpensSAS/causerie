@@ -96,18 +96,14 @@ pub struct RoomRow {
     pub kind: String,
     pub name: Option<String>,
     pub topic: String,
+    /// Bandeau affiché en haut du canal.
+    pub announcement: String,
     pub created_by: Option<i64>,
     pub created_at: i64,
     /// Canal « annonces » : seuls propriétaires et modérateurs y publient.
     pub read_only: bool,
     /// Canal archivé : consultable, plus personne n'y écrit.
     pub archived: bool,
-    /// Canal principal d'une équipe.
-    pub is_team: bool,
-    /// Canal rattaché à une équipe (id du canal principal).
-    pub team_id: Option<i64>,
-    /// Rejoint automatiquement par les membres de l'équipe.
-    pub auto_join: bool,
     /// Discussion : salon d'origine.
     pub parent_id: Option<i64>,
     /// Discussion : nom libre affiché.
@@ -117,7 +113,7 @@ pub struct RoomRow {
 }
 
 pub async fn get_room(state: &AppState, id: i64) -> AppResult<Option<RoomRow>> {
-    Ok(sqlx::query_as("SELECT id, type, name, topic, created_by, created_at, read_only, archived, is_team, team_id, auto_join, parent_id, title, retention_days FROM rooms WHERE id = ?")
+    Ok(sqlx::query_as("SELECT id, type, name, topic, announcement, created_by, created_at, read_only, archived, parent_id, title, retention_days FROM rooms WHERE id = ?")
         .bind(id)
         .fetch_optional(&state.db)
         .await?)
@@ -180,10 +176,6 @@ pub async fn room_for_user(state: &AppState, room_id: i64, user_id: i64) -> AppR
     .bind(room_id)
     .fetch_optional(&state.db)
     .await?;
-    let team_name: Option<String> = match room.team_id {
-        Some(t) => sqlx::query_scalar("SELECT name FROM rooms WHERE id = ?").bind(t).fetch_optional(&state.db).await?.flatten(),
-        None => None,
-    };
     // Discussion : nom du salon d'origine (pour un message direct, ses participants).
     let parent_name: Option<String> = match room.parent_id {
         Some(p) => sqlx::query_scalar(
@@ -235,17 +227,14 @@ pub async fn room_for_user(state: &AppState, room_id: i64, user_id: i64) -> AppR
         "type": room.kind,
         "name": name,
         "topic": room.topic,
+        "announcement": room.announcement,
         "createdBy": room.created_by,
         "role": member.role,
         "readOnly": room.read_only,
         "archived": room.archived,
-        "isTeam": room.is_team,
         "parentId": room.parent_id,
         "retentionDays": room.retention_days,
         "parentName": parent_name,
-        "teamId": room.team_id,
-        "teamName": team_name,
-        "autoJoin": room.auto_join,
         "lastReadId": member.last_read_id,
         "markedUnread": member.marked_unread,
         "notify": member.notify,

@@ -16,6 +16,7 @@ mod backup;
 mod bots;
 mod commands;
 pub mod emails;
+mod mailtpl;
 mod invites;
 pub mod polls;
 mod publish;
@@ -104,6 +105,10 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/admin/sso/test", post(sso::admin_test))
         .route("/admin/mail", get(emails::admin_get).put(emails::admin_save))
         .route("/admin/mail/test", post(emails::admin_test))
+        .route("/admin/mail/templates", get(mailtpl::list))
+        .route("/admin/mail/templates/{kind}", put(mailtpl::save).delete(mailtpl::reset))
+        .route("/admin/mail/templates/{kind}/preview", post(mailtpl::preview))
+        .route("/admin/mail/templates/{kind}/test", post(mailtpl::test))
         .route("/me/email", put(emails::set_own))
         .route("/me/email/verify", post(emails::resend))
         .route("/me/email-notifications", put(emails::set_notify))
@@ -148,8 +153,10 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/me/2fa/recovery", post(twofactor::new_recovery))
         .route("/admin/users/{id}/2fa", delete(twofactor::admin_reset))
         .route("/rooms/{id}/discussions", get(discussions::list).post(discussions::create))
-        .route("/teams/{id}/rooms", get(teams::rooms))
-        .route("/teams/{id}/rooms/{room_id}", patch(teams::update_room))
+        .route("/teams", get(teams::list))
+        .route("/teams/{id}", get(teams::detail))
+        .route("/rooms/{id}/teams", get(teams::of_room).post(teams::invite))
+        .route("/rooms/{id}/teams/{team_id}", delete(teams::uninvite))
         .route("/admin/groups", get(groups::list).post(groups::create))
         .route("/admin/rooms", get(groups::all_rooms))
         .route("/admin/groups-settings", put(groups::settings))

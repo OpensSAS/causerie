@@ -2,6 +2,7 @@
 // Choix d'une date et heure : raccourcis (dans 1 h, demain 9 h, lundi 9 h) ou date précise.
 import { ref } from 'vue';
 import Icon from './Icon.vue';
+import { t } from '../i18n.js';
 
 const props = defineProps({ title: String, up: Boolean });
 const emit = defineEmits(['pick', 'close']);
@@ -19,11 +20,11 @@ function nextMonday() {
 }
 const now = new Date();
 const presets = [
-  { label: 'Dans 20 minutes', at: () => Date.now() + 20 * 60_000 },
-  { label: 'Dans 1 heure', at: () => Date.now() + 3_600_000 },
-  ...(now.getHours() < 17 ? [{ label: "Aujourd'hui à 18 h", at: () => at(0, 18) }] : []),
-  { label: 'Demain à 9 h', at: () => at(1, 9) },
-  { label: 'Lundi à 9 h', at: nextMonday },
+  { label: t('Dans 20 minutes'), at: () => Date.now() + 20 * 60_000 },
+  { label: t('Dans 1 heure'), at: () => Date.now() + 3_600_000 },
+  ...(now.getHours() < 17 ? [{ label: t("Aujourd'hui à 18 h"), at: () => at(0, 18) }] : []),
+  { label: t('Demain à 9 h'), at: () => at(1, 9) },
+  { label: t('Lundi à 9 h'), at: nextMonday },
 ];
 
 // Valeur par défaut du champ : demain 9 h, au format attendu par <input type="datetime-local">.
@@ -45,6 +46,6 @@ function pickCustom() {
       <input v-model="custom" type="datetime-local" required />
       <button class="btn small primary">OK</button>
     </form>
-    <button class="when-cancel" @click="emit('close')">Annuler</button>
+    <button class="when-cancel" @click="emit('close')">{{ t('Annuler') }}</button>
   </div>
 </template>

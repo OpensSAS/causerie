@@ -1,6 +1,7 @@
 <script setup>
 import { setPanel } from '../store.js';
 import Icon from './Icon.vue';
+import { t } from '../i18n.js';
 
 defineProps({ title: String });
 </script>
@@ -9,6 +10,6 @@ defineProps({ title: String });
   <header class="panel-head">
     <h3>{{ title }}</h3>
     <slot />
-    <button class="icon-btn" title="Fermer" @click="setPanel(null)"><Icon name="x" /></button>
+    <button class="icon-btn" :title="t('Fermer')" @click="setPanel(null)"><Icon name="x" /></button>
   </header>
 </template>

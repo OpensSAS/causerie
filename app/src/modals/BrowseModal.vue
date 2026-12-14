@@ -4,6 +4,7 @@ import { api } from '../api.js';
 import { openRoom, joinRoom, attempt, toast } from '../store.js';
 import Modal from './Modal.vue';
 import Icon from '../components/Icon.vue';
+import { t } from '../i18n.js';
 
 const emit = defineEmits(['close']);
 const rooms = ref(null);
@@ -28,15 +29,15 @@ async function join(r) {
 </script>
 
 <template>
-  <Modal title="Canaux publics" @close="emit('close')">
-    <input v-model="filter" class="search-input" autofocus placeholder="Filtrer" />
-    <p v-if="rooms && !list.length" class="muted">Aucun canal.</p>
+  <Modal :title="t('Canaux publics')" @close="emit('close')">
+    <input v-model="filter" class="search-input" autofocus :placeholder="t('Filtrer')" />
+    <p v-if="rooms && !list.length" class="muted">{{ t('Aucun canal.') }}</p>
     <ul class="browse-list">
       <li v-for="r in list" :key="r.id">
         <Icon name="hash" />
-        <span><strong>{{ r.name }}</strong><small>{{ r.topic || 'Pas de sujet' }} · {{ r.memberCount }} membre{{ r.memberCount > 1 ? 's' : '' }}</small></span>
-        <button v-if="r.joined" class="btn small" @click="open(r)">Ouvrir</button>
-        <button v-else class="btn small primary" @click="join(r)">Rejoindre</button>
+        <span><strong>{{ r.name }}</strong><small>{{ r.topic || t('Pas de sujet') }} · {{ t('{n} membre | {n} membres', r.memberCount) }}</small></span>
+        <button v-if="r.joined" class="btn small" @click="open(r)">{{ t('Ouvrir') }}</button>
+        <button v-else class="btn small primary" @click="join(r)">{{ t('Rejoindre') }}</button>
       </li>
     </ul>
   </Modal>

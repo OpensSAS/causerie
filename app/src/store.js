@@ -3,6 +3,8 @@ import { api, connectRealtime, setToken, isApp, serverUrl } from './api.js';
 import { loadBranding, applyBranding } from './branding.js';
 import { showNotification, openExternal } from './native.js';
 import { setCustomEmojis } from './custom-emoji.js';
+import { setMyTeams } from './markdown.js';
+import { t } from './i18n.js';
 
 /* ------------------------------------------------------------------ */
 /* État partagé                                                         */
@@ -29,6 +31,7 @@ const initial = () => ({
   highlightId: null,
   toast: null,
   commands: [], // commandes « / » proposées dans la zone de saisie
+  teams: [], // équipes : { id, name, handle, description, memberCount, mine }
   scheduled: { scheduled: [], reminders: [] }, // mes messages programmés et rappels
   ephemeral: {}, // "roomId:parentId" -> réponses de commandes visibles de moi seul
   emojis: [], // emoji personnalisés { id, name, url }
@@ -127,9 +130,9 @@ export const canManage = (room) => state.me?.role === 'admin' || (room?.type !==
 /** Raison pour laquelle on ne peut pas écrire ici (null si on peut). */
 export function postBlockedReason(room, inThread = false) {
   if (!room) return null;
-  if (room.archived) return 'Ce canal est archivé : il reste consultable, mais on ne peut plus y écrire.';
+  if (room.archived) return t('Ce canal est archivé : il reste consultable, mais on ne peut plus y écrire.');
   if (room.readOnly && !inThread && !canModerate(room)) {
-    return "Canal d'annonces : seuls les modérateurs y publient. Vous pouvez répondre dans le fil d'une annonce.";
+    return t("Canal d'annonces : seuls les modérateurs y publient. Vous pouvez répondre dans le fil d'une annonce.");
   }
   return null;
 }
@@ -171,6 +174,10 @@ async function finishSso() {
   try {
     const { token } = await api.post('/auth/sso/exchange', { code, client: isApp ? 'app' : undefined });
     if (token) setToken(token);
+    if (sessionStorage.getItem('causerie.sso-resync')) {
+      sessionStorage.removeItem('causerie.sso-resync');
+      setTimeout(() => toast(t('Synchronisation avec le SSO terminée'), 'info'), 800);
+    }
     const next = sessionStorage.getItem('causerie.after-sso');
     sessionStorage.removeItem('causerie.after-sso');
     if (next?.startsWith('/') && !next.startsWith('//')) location.replace(next);
@@ -189,7 +196,7 @@ async function finishEmailLink() {
   history.replaceState(null, '', location.pathname + (params.size ? `?${params}` : ''));
   try {
     const r = await api.post('/auth/email/verify', { token });
-    Object.assign(emailNotice, { value: `Adresse ${r.email} confirmée.`, error: false });
+    Object.assign(emailNotice, { value: t('Adresse {email} confirmée.', { email: r.email }), error: false });
   } catch (err) {
     Object.assign(emailNotice, { value: err.message, error: true });
   }
@@ -223,6 +230,7 @@ export async function startSession(user) {
   // Dernière conversation ouverte ; l'écran d'accueil si c'est là qu'on était.
   const atHome = localStorage.getItem('causerie.room') === 'accueil';
   const first = atHome ? null : roomMap[saved] ? saved : sortedRooms(roomMap).find((r) => r.type !== 'dm')?.id ?? null;
+  user.prefs = withDevice(user.prefs);
   applyPrefs(user.prefs);
   Object.assign(state, {
     me: user, users: byId(users), rooms: roomMap, followed: byRoot(threads),
@@ -232,6 +240,7 @@ export async function startSession(user) {
   realtime?.close();
   realtime = connectRealtime({ onEvent: handleEvent, onStatus: onConnection });
   loadCommands();
+  loadTeams();
   loadScheduled();
   api.get('/emojis').then((r) => {
     state.emojis = r.emojis;
@@ -324,15 +333,18 @@ function handleEvent(ev) {
       break;
     case 'roles.updated':
       // Droits modifiés : on recharge les siens (boutons affichés ou non).
-      api.get('/me').then(({ user }) => (state.me = { ...state.me, ...user })).catch(() => {});
+      api.get('/me').then(({ user }) => (state.me = { ...state.me, ...user, prefs: withDevice(user.prefs) })).catch(() => {});
       break;
     case 'branding.updated':
       applyBranding(ev.branding);
       state.homeVersion = (state.homeVersion ?? 0) + 1;
       break;
+    case 'teams.changed':
+      loadTeams();
+      break;
     case 'prefs.updated':
-      if (state.me) state.me.prefs = ev.prefs;
-      applyPrefs(ev.prefs);
+      if (state.me) state.me.prefs = withDevice(ev.prefs);
+      applyPrefs(withDevice(ev.prefs));
       break;
     case 'receipt':
       if (state.receipts[ev.roomId]) state.receipts[ev.roomId][ev.userId] = ev.seenId;
@@ -483,10 +495,37 @@ export function applyPrefs(prefs) {
 // « Comme le système » suit le changement de thème de Windows/macOS en direct.
 darkQuery?.addEventListener?.('change', () => applyPrefs(state.me?.prefs));
 
+/**
+ * Réglages d'affichage : propres à chaque appareil (un téléphone et un ordinateur n'ont pas les mêmes
+ * besoins), donc gardés ici et jamais envoyés au serveur. Les autres préférences suivent le compte.
+ */
+const DEVICE_KEY = 'causerie.device';
+const DEVICE_PREFS = ['theme', 'textSize', 'sidebarView', 'sidebarAvatars', 'sidebarSort', 'groupUnread', 'groupFavorites', 'groupTypes'];
+
+function devicePrefs() {
+  try {
+    return JSON.parse(localStorage.getItem(DEVICE_KEY) || '{}') ?? {};
+  } catch {
+    return {};
+  }
+}
+
+/** Préférences du compte, avec par-dessus les réglages d'affichage de cet appareil. */
+function withDevice(prefs) {
+  return { ...(prefs ?? {}), ...devicePrefs() };
+}
+
 export async function setPrefs(patch) {
-  const { user } = await api.patch('/me', { prefs: patch });
-  Object.assign(state.me, user);
-  applyPrefs(user.prefs);
+  const local = {};
+  const account = {};
+  for (const [key, value] of Object.entries(patch)) (DEVICE_PREFS.includes(key) ? local : account)[key] = value;
+  if (Object.keys(local).length) localStorage.setItem(DEVICE_KEY, JSON.stringify({ ...devicePrefs(), ...local }));
+  if (Object.keys(account).length) {
+    const { user } = await api.patch('/me', { prefs: account });
+    Object.assign(state.me, user);
+  }
+  state.me.prefs = withDevice(state.me.prefs);
+  applyPrefs(state.me.prefs);
 }
 
 export async function loadReceipts(roomId) {
@@ -540,9 +579,14 @@ function notify(message, mentionedUserIds = []) {
   if (mode === 'mentions' && !mentioned && !(followsThread && !isDm)) return;
   if (mode === 'all' && message.parentId != null && !followsThread && !mentioned) return;
   if (document.visibilityState === 'visible' && document.hasFocus() && state.currentRoomId === message.roomId) return;
-  const where = isDm ? ((room.dmUsers?.length ?? 0) > 1 ? ` (${room.name})` : '') : ` dans #${room.name}`;
-  const title = `${message.user?.displayName ?? 'Message'}${message.parentId != null ? ' · fil' : ''}${where}`;
-  const body = message.body || (message.attachments.length ? '📎 Fichier joint' : '');
+  const nom = message.user?.displayName ?? t('Message');
+  const salon = room.name;
+  const inThread = message.parentId != null;
+  let title;
+  if (!isDm) title = inThread ? t('{nom} · fil dans #{salon}', { nom, salon }) : t('{nom} dans #{salon}', { nom, salon });
+  else if ((room.dmUsers?.length ?? 0) > 1) title = inThread ? t('{nom} · fil ({salon})', { nom, salon }) : `${nom} (${salon})`;
+  else title = inThread ? t('{nom} · fil', { nom }) : nom;
+  const body = message.body || (message.attachments.length ? t('📎 Fichier joint') : '');
   showNotification({
     title,
     body: body.slice(0, 200),
@@ -719,7 +763,7 @@ export async function markUnreadFrom(message) {
   upsertRoom(room);
   state.holdUnread[roomId] = true;
   state.divider[roomId] = room.lastReadId;
-  toast('Marqué comme non lu à partir de ce message', 'info');
+  toast(t('Marqué comme non lu à partir de ce message'), 'info');
 }
 
 export async function markRoomUnread(roomId) {
@@ -927,6 +971,14 @@ export async function deleteRoom(roomId) {
 }
 
 /* Commandes « / », messages programmés, rappels, sondages ------------ */
+
+/** Équipes : pour l'annuaire, les invitations dans un canal et les mentions. */
+export function loadTeams() {
+  return api.get('/teams').then((r) => {
+    state.teams = r.teams;
+    setMyTeams(r.teams.filter((t) => t.mine).map((t) => t.handle));
+  }).catch(() => {});
+}
 
 export function loadCommands() {
   return api.get('/commands').then((r) => (state.commands = r.commands)).catch(() => {});

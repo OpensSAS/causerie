@@ -1,6 +1,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, watch } from 'vue';
 import { state } from '../store.js';
+import { t } from '../i18n.js';
 import Icon from '../components/Icon.vue';
 import AccountSettings from './AccountSettings.vue';
 import AdminUsers from './AdminUsers.vue';
@@ -9,6 +10,7 @@ import AdminWebhooks from './AdminWebhooks.vue';
 import AdminBots from './AdminBots.vue';
 import AdminSso from './AdminSso.vue';
 import AdminMail from './AdminMail.vue';
+import AdminMailTemplates from './AdminMailTemplates.vue';
 import AdminBackup from './AdminBackup.vue';
 import AdminBranding from './AdminBranding.vue';
 import AdminGroups from './AdminGroups.vue';
@@ -23,33 +25,34 @@ const props = defineProps({ section: String });
 const emit = defineEmits(['section', 'close']);
 
 const ACCOUNT = [
-  { id: 'profil', label: 'Profil', icon: 'user', hint: 'Photo, nom, statut et adresse email.' },
-  { id: 'affichage', label: 'Affichage', icon: 'monitor', hint: 'Thème, taille du texte, accusés de lecture.' },
-  { id: 'notifications', label: 'Notifications', icon: 'bell', hint: 'Alertes sur cet appareil et rattrapage par email.' },
-  { id: 'securite', label: 'Sécurité', icon: 'lock', hint: 'Mot de passe et double authentification.' },
-  { id: 'assistants', label: 'Assistants IA', icon: 'bot', hint: 'Relier un assistant compatible MCP à votre compte.' },
+  { id: 'profil', label: t('Profil'), icon: 'user', hint: t('Photo, nom, statut et adresse email.') },
+  { id: 'affichage', label: t('Affichage'), icon: 'monitor', hint: t('Thème, taille du texte, accusés de lecture.') },
+  { id: 'notifications', label: t('Notifications'), icon: 'bell', hint: t('Alertes sur cet appareil et rattrapage par email.') },
+  { id: 'securite', label: t('Sécurité'), icon: 'lock', hint: t('Mot de passe et double authentification.') },
+  { id: 'assistants', label: t('Assistants IA'), icon: 'bot', hint: t('Relier un assistant compatible MCP à votre compte.') },
 ];
 const ADMIN = [
-  { id: 'comptes', label: 'Comptes', icon: 'users', hint: 'Créer, désactiver, changer le rôle des comptes.', component: AdminUsers },
-  { id: 'roles', label: 'Rôles et permissions', icon: 'shield', hint: 'Ce que chaque rôle a le droit de faire.', component: AdminRoles },
-  { id: 'groupes', label: 'Groupes', icon: 'team', hint: "Groupes de personnes, synchronisés avec le SSO, et les canaux qu'ils ouvrent.", component: AdminGroups },
-  { id: 'invitations', label: 'Invitations', icon: 'link', hint: 'Liens d\'inscription et invitations par email.', component: AdminInvites },
-  { id: 'webhooks', label: 'Webhooks', icon: 'code', hint: 'Faire écrire d\'autres outils dans un canal.', component: AdminWebhooks },
-  { id: 'bots', label: 'Bots et commandes', icon: 'bot', hint: 'Comptes de bot et commandes « / ».', component: AdminBots },
-  { id: 'visio', label: 'Appels et visio', icon: 'video', hint: 'Serveur Jitsi pour les appels audio et vidéo.', component: AdminCalls },
-  { id: 'emoji', label: 'Emoji', icon: 'smile', hint: 'Emoji personnalisés, utilisables avec :nom:.', component: AdminEmojis },
-  { id: 'sso', label: 'SSO', icon: 'key', hint: 'Connexion par un fournisseur d\'identité.', component: AdminSso },
-  { id: 'emails', label: 'Emails', icon: 'mail', hint: 'Envoi des invitations, réinitialisations et rattrapages.', component: AdminMail },
-  { id: 'retention', label: 'Conservation', icon: 'clock', hint: 'Suppression automatique des anciens messages.', component: AdminRetention },
-  { id: 'audit', label: "Journal d'audit", icon: 'listOrdered', hint: "Qui a fait quoi en administration et sur la sécurité des comptes.", component: AdminAudit },
-  { id: 'sauvegarde', label: 'Sauvegarde', icon: 'download', hint: 'Sauvegarde, restauration, export et import Rocket.Chat.', component: AdminBackup },
+  { id: 'comptes', label: t('Comptes'), icon: 'users', hint: t('Créer, désactiver, changer le rôle des comptes.'), component: AdminUsers },
+  { id: 'roles', label: t('Rôles et permissions'), icon: 'shield', hint: t('Ce que chaque rôle a le droit de faire.'), component: AdminRoles },
+  { id: 'groupes', label: t('Équipes'), icon: 'team', hint: t("Équipes : leurs membres (à la main ou d'après le SSO), leur mention et leurs canaux."), component: AdminGroups },
+  { id: 'invitations', label: t('Invitations'), icon: 'link', hint: t('Liens d\'inscription et invitations par email.'), component: AdminInvites },
+  { id: 'webhooks', label: t('Webhooks'), icon: 'code', hint: t('Faire écrire d\'autres outils dans un canal.'), component: AdminWebhooks },
+  { id: 'bots', label: t('Bots et commandes'), icon: 'bot', hint: t('Comptes de bot et commandes « / ».'), component: AdminBots },
+  { id: 'visio', label: t('Appels et visio'), icon: 'video', hint: t('Serveur Jitsi pour les appels audio et vidéo.'), component: AdminCalls },
+  { id: 'emoji', label: t('Emoji'), icon: 'smile', hint: t('Emoji personnalisés, utilisables avec :nom:.'), component: AdminEmojis },
+  { id: 'sso', label: t('SSO'), icon: 'key', hint: t('Connexion par un fournisseur d\'identité.'), component: AdminSso },
+  { id: 'emails', label: t('Emails'), icon: 'mail', hint: t('Envoi des invitations, réinitialisations et rattrapages.'), component: AdminMail },
+  { id: 'modeles', label: t("Modèles d'emails"), icon: 'edit', hint: t("Objet, HTML et texte de chaque email envoyé."), component: AdminMailTemplates },
+  { id: 'retention', label: t('Conservation'), icon: 'clock', hint: t('Suppression automatique des anciens messages.'), component: AdminRetention },
+  { id: 'audit', label: t("Journal d'audit"), icon: 'listOrdered', hint: t("Qui a fait quoi en administration et sur la sécurité des comptes."), component: AdminAudit },
+  { id: 'sauvegarde', label: t('Sauvegarde'), icon: 'download', hint: t('Sauvegarde, restauration, export et import Rocket.Chat.'), component: AdminBackup },
 ];
 const BRANDING = [
-  { id: 'identite', label: 'Nom et logo', icon: 'star', hint: "Nom de l'instance, logo et icône d'onglet." },
-  { id: 'couleurs', label: 'Couleurs', icon: 'palette', hint: "Couleurs de l'interface, pour tout le monde." },
-  { id: 'police', label: 'Police', icon: 'edit', hint: "Police de caractères de l'interface." },
-  { id: 'connexion', label: 'Page de connexion', icon: 'lock', hint: "Ce que l'on voit avant de se connecter." },
-  { id: 'accueil', label: "Écran d'accueil", icon: 'home', hint: "Ce que l'on voit quand aucune conversation n'est ouverte." },
+  { id: 'identite', label: t('Nom et logo'), icon: 'star', hint: t("Nom de l'instance, logo et icône d'onglet.") },
+  { id: 'couleurs', label: t('Couleurs'), icon: 'palette', hint: t("Couleurs de l'interface, pour tout le monde.") },
+  { id: 'police', label: t('Police'), icon: 'edit', hint: t("Police de caractères de l'interface.") },
+  { id: 'connexion', label: t('Page de connexion'), icon: 'lock', hint: t("Ce que l'on voit avant de se connecter.") },
+  { id: 'accueil', label: t("Écran d'accueil"), icon: 'home', hint: t("Ce que l'on voit quand aucune conversation n'est ouverte.") },
 ].map((s) => ({ ...s, component: AdminBranding, props: { part: s.id } }));
 
 const isAdmin = computed(() => state.me.role === 'admin');
@@ -72,20 +75,20 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
 
 <template>
   <div class="settings">
-    <nav class="settings-nav" aria-label="Sections des réglages">
-      <button class="settings-back" @click="emit('close')"><Icon name="arrowLeft" /> Retour aux conversations</button>
-      <div class="section-head"><span>Mon compte</span></div>
+    <nav class="settings-nav" :aria-label="t('Sections des réglages')">
+      <button class="settings-back" @click="emit('close')"><Icon name="arrowLeft" /> {{ t('Retour aux conversations') }}</button>
+      <div class="section-head"><span>{{ t('Mon compte') }}</span></div>
       <button v-for="s in ACCOUNT" :key="s.id" class="room-item" :class="{ active: current.id === s.id }"
         :aria-current="current.id === s.id ? 'page' : null" @click="emit('section', s.id)">
         <Icon :name="s.icon" /> <span class="room-name">{{ s.label }}</span>
       </button>
       <template v-if="isAdmin">
-        <div class="section-head"><span>Administration</span></div>
+        <div class="section-head"><span>{{ t('Administration') }}</span></div>
         <button v-for="s in ADMIN" :key="s.id" class="room-item" :class="{ active: current.id === s.id }"
           :aria-current="current.id === s.id ? 'page' : null" @click="emit('section', s.id)">
           <Icon :name="s.icon" /> <span class="room-name">{{ s.label }}</span>
         </button>
-        <div class="section-head"><span>Personnalisation</span></div>
+        <div class="section-head"><span>{{ t('Personnalisation') }}</span></div>
         <button v-for="s in BRANDING" :key="s.id" class="room-item" :class="{ active: current.id === s.id }"
           :aria-current="current.id === s.id ? 'page' : null" @click="emit('section', s.id)">
           <Icon :name="s.icon" /> <span class="room-name">{{ s.label }}</span>

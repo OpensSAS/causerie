@@ -2,6 +2,7 @@
 import { computed, onMounted, reactive, ref } from 'vue';
 import { api } from '../api.js';
 import { attempt, toast } from '../store.js';
+import { t } from '../i18n.js';
 
 const s = ref(null); // réglages enregistrés
 const form = reactive({});
@@ -13,10 +14,10 @@ const locked = computed(() => s.value?.source === 'env');
 
 // Exemples d'adresses selon le fournisseur.
 const examples = [
-  ['Microsoft 365 / Entra ID', 'https://login.microsoftonline.com/<id-du-tenant>/v2.0'],
+  ['Microsoft 365 / Entra ID', `https://login.microsoftonline.com/<${t('id-du-tenant')}>/v2.0`],
   ['Google Workspace', 'https://accounts.google.com'],
-  ['Keycloak', 'https://<serveur>/realms/<realm>'],
-  ['Authentik', 'https://<serveur>/application/o/<application>'],
+  ['Keycloak', `https://<${t('serveur')}>/realms/<realm>`],
+  ['Authentik', `https://<${t('serveur')}>/application/o/<application>`],
 ];
 
 async function load() {
@@ -46,7 +47,7 @@ async function save() {
     return true;
   });
   if (ok) {
-    toast('Réglages SSO enregistrés', 'info');
+    toast(t('Réglages SSO enregistrés'), 'info');
     load();
   }
 }
@@ -62,98 +63,101 @@ async function test() {
 
 async function copy(text) {
   await navigator.clipboard.writeText(text);
-  toast('Copié', 'info');
+  toast(t('Copié'), 'info');
 }
 </script>
 
 <template>
-  <p v-if="!s" class="muted">Chargement…</p>
+  <p v-if="!s" class="muted">{{ t('Chargement…') }}</p>
   <form v-else class="form sso-form" @submit.prevent="save">
-    <p v-if="locked" class="notice">
-      Le SSO est réglé par les variables d'environnement <code>OIDC_*</code> du serveur : elles ont la priorité.
-      Retirez-les et redémarrez le serveur pour le régler ici.
-    </p>
+    <i18n-t v-if="locked" keypath="Le SSO est réglé par les variables d'environnement {v} du serveur : elles ont la priorité. Retirez-les et redémarrez le serveur pour le régler ici." tag="p" scope="global" class="notice">
+      <template #v><code>OIDC_*</code></template>
+    </i18n-t>
 
     <div class="sso-callback">
-      <span class="muted small">Adresse de retour à déclarer chez le fournisseur</span>
+      <span class="muted small">{{ t('Adresse de retour à déclarer chez le fournisseur') }}</span>
       <template v-if="s.callbackUrl">
         <code>{{ s.callbackUrl }}</code>
-        <button type="button" class="btn small" @click="copy(s.callbackUrl)">Copier</button>
+        <button type="button" class="btn small" @click="copy(s.callbackUrl)">{{ t('Copier') }}</button>
       </template>
-      <span v-else class="muted small">indisponible : définissez PUBLIC_URL sur le serveur</span>
+      <span v-else class="muted small">{{ t('indisponible : définissez PUBLIC_URL sur le serveur') }}</span>
     </div>
 
     <fieldset :disabled="locked">
       <label class="check">
         <input v-model="form.enabled" type="checkbox" />
-        <span>Activer la connexion SSO<small>Affiche le bouton « Se connecter avec {{ form.name || 'SSO' }} » sur l'écran de connexion.</small></span>
+        <span>{{ t('Activer la connexion SSO') }}<small>{{ t("Affiche le bouton « Se connecter avec {nom} » sur l'écran de connexion.", { nom: form.name || 'SSO' }) }}</small></span>
       </label>
 
       <label>
-        Adresse du fournisseur (issuer)
+        {{ t('Adresse du fournisseur (issuer)') }}
         <span class="sso-row">
           <input v-model="form.issuer" type="url" placeholder="https://login.microsoftonline.com/…/v2.0" />
           <button type="button" class="btn small" :disabled="!form.issuer || testing" @click="test">
-            {{ testing ? 'Test…' : 'Tester' }}
+            {{ testing ? t('Test…') : t('Tester') }}
           </button>
         </span>
       </label>
       <p v-if="testResult" class="small" :class="testResult.ok ? 'sso-ok' : 'sso-ko'">
-        <template v-if="!testResult.ok">Le fournisseur ne répond pas : {{ testResult.error }}</template>
-        <template v-else-if="testResult.issuerMatches">Le fournisseur répond correctement.</template>
+        <template v-if="!testResult.ok">{{ t('Le fournisseur ne répond pas : {erreur}', { erreur: testResult.error }) }}</template>
+        <template v-else-if="testResult.issuerMatches">{{ t('Le fournisseur répond correctement.') }}</template>
         <template v-else>
-          Le fournisseur répond, mais il s'annonce sous l'adresse <code>{{ testResult.announcedIssuer }}</code> :
-          utilisez plutôt celle-ci.
-          <button type="button" class="btn small" @click="form.issuer = testResult.announcedIssuer">Utiliser</button>
+          <i18n-t keypath="Le fournisseur répond, mais il s'annonce sous l'adresse {adresse} : utilisez plutôt celle-ci." tag="span" scope="global">
+            <template #adresse><code>{{ testResult.announcedIssuer }}</code></template>
+          </i18n-t>
+          <button type="button" class="btn small" @click="form.issuer = testResult.announcedIssuer">{{ t('Utiliser') }}</button>
         </template>
       </p>
       <details class="muted small sso-examples">
-        <summary>Exemples d'adresses</summary>
+        <summary>{{ t("Exemples d'adresses") }}</summary>
         <ul>
-          <li v-for="[name, url] in examples" :key="name">{{ name }} : <code>{{ url }}</code></li>
+          <i18n-t v-for="[name, url] in examples" :key="name" keypath="{nom} : {valeur}" tag="li" scope="global">
+            <template #nom>{{ name }}</template>
+            <template #valeur><code>{{ url }}</code></template>
+          </i18n-t>
         </ul>
       </details>
 
       <label>
-        Identifiant client (client ID)
+        {{ t('Identifiant client (client ID)') }}
         <input v-model="form.clientId" autocomplete="off" />
       </label>
       <label>
-        Secret client
+        {{ t('Secret client') }}
         <input v-model="secret" type="password" autocomplete="new-password"
-          :placeholder="s.hasSecret ? 'Enregistré : laissez vide pour le garder' : 'Aucun secret enregistré'" />
+          :placeholder="s.hasSecret ? t('Enregistré : laissez vide pour le garder') : t('Aucun secret enregistré')" />
       </label>
       <label v-if="s.hasSecret && !secret" class="check">
-        <input v-model="clearSecret" type="checkbox" /> <span>Effacer le secret enregistré</span>
+        <input v-model="clearSecret" type="checkbox" /> <span>{{ t('Effacer le secret enregistré') }}</span>
       </label>
 
       <label>
-        Texte du bouton
+        {{ t('Texte du bouton') }}
         <input v-model="form.name" maxlength="64" placeholder="Microsoft, Google, Intranet…" />
       </label>
       <label>
-        Domaines email autorisés
-        <input v-model="form.allowedDomains" placeholder="exemple.fr, filiale.fr (vide : tous)" />
+        {{ t('Domaines email autorisés') }}
+        <input v-model="form.allowedDomains" :placeholder="t('exemple.fr, filiale.fr (vide : tous)')" />
       </label>
 
       <label class="check">
         <input v-model="form.autoCreate" type="checkbox" />
-        <span>Créer le compte à la première connexion<small>Sinon, seuls les comptes déjà créés ici (reliés par leur email) peuvent se connecter.</small></span>
+        <span>{{ t('Créer le compte à la première connexion') }}<small>{{ t('Sinon, seuls les comptes déjà créés ici (reliés par leur email) peuvent se connecter.') }}</small></span>
       </label>
       <label class="check">
         <input v-model="form.trustEmail" type="checkbox" />
-        <span>Faire confiance à l'email du fournisseur<small>À cocher pour Microsoft Entra ID, qui n'indique pas si l'adresse est vérifiée. Seulement pour un fournisseur de votre organisation.</small></span>
+        <span>{{ t("Faire confiance à l'email du fournisseur") }}<small>{{ t("À cocher pour Microsoft Entra ID, qui n'indique pas si l'adresse est vérifiée. Seulement pour un fournisseur de votre organisation.") }}</small></span>
       </label>
 
       <details class="sso-advanced">
-        <summary class="muted small">Avancé</summary>
+        <summary class="muted small">{{ t('Avancé') }}</summary>
         <label>
-          Portées (scopes)
+          {{ t('Portées (scopes)') }}
           <input v-model="form.scopes" placeholder="openid email profile" />
         </label>
       </details>
 
-      <button class="btn primary">Enregistrer</button>
+      <button class="btn primary">{{ t('Enregistrer') }}</button>
     </fieldset>
   </form>
 </template>

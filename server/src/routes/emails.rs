@@ -12,6 +12,7 @@ use serde_json::{json, Value};
 
 use super::{
     account::{check_password, clean_email},
+    mailtpl::{self, paragraph, var, var_html, Template},
     ok, parse, trimmed,
 };
 use crate::{
@@ -92,20 +93,8 @@ pub async fn send_verification(state: &AppState, user_id: i64, headers: Option<&
     let base = site(&cfg, state, headers)?;
     let token = issue(state, user_id, "verify", &email, 2 * 86_400_000).await?;
     let link = format!("{base}/?verify={token}");
-    let html = mail::layout(
-        "Confirmez votre adresse email",
-        &[
-            format!("Bonjour {},", mail::escape(&user.display_name)),
-            "Cliquez sur le bouton pour confirmer que cette adresse est bien la vôtre. Le lien est valable 2 jours.".into(),
-        ],
-        Some(("Confirmer mon adresse", &link)),
-        FOOTER,
-    );
-    let text = format!(
-        "Bonjour {},\n\nPour confirmer votre adresse email sur Causerie, ouvrez ce lien (valable 2 jours) :\n{link}\n",
-        user.display_name
-    );
-    mail::send_later(cfg, Email { to: email, subject: "Confirmez votre adresse email".into(), text, html });
+    let tpl = mailtpl::load(state, "verify").await?;
+    mail::send_later(cfg, tpl.email(email, vec![var("nom", user.display_name.clone()), var("lien", link)]));
     Ok(())
 }
 
@@ -420,21 +409,8 @@ pub async fn forgot(
             let base = site(&cfg, &state, Some(&headers))?;
             let token = issue(&state, id, "reset", &email, 3_600_000).await?;
             let link = format!("{base}/?reset={token}");
-            let html = mail::layout(
-                "Nouveau mot de passe",
-                &[
-                    format!("Bonjour {},", mail::escape(&name)),
-                    "Quelqu'un (vous, sans doute) a demandé à changer le mot de passe de votre compte Causerie. Le lien est valable une heure.".into(),
-                    "Si vous n'avez rien demandé, ignorez cet email : votre mot de passe reste le même.".into(),
-                ],
-                Some(("Choisir un nouveau mot de passe", &link)),
-                FOOTER,
-            );
-            let text = format!(
-                "Bonjour {name},\n\nPour choisir un nouveau mot de passe Causerie, ouvrez ce lien (valable une heure) :\n{link}\n\n\
-                 Si vous n'avez rien demandé, ignorez cet email."
-            );
-            mail::send_later(cfg, Email { to: email, subject: "Causerie : nouveau mot de passe".into(), text, html });
+            let tpl = mailtpl::load(&state, "reset").await?;
+            mail::send_later(cfg, tpl.email(email, vec![var("nom", name), var("lien", link)]));
         }
     }
     Ok(ok())
@@ -541,14 +517,15 @@ async fn digest(state: &AppState) -> AppResult<()> {
             .bind(uid)
             .execute(&state.db)
             .await?;
-        mail::send_later(cfg.clone(), digest_email(&cfg, &name, &email, &rows));
+        let tpl = mailtpl::load(state, "digest").await?;
+        mail::send_later(cfg.clone(), digest_email(&tpl, &cfg, &name, &email, &rows));
     }
     Ok(())
 }
 
-fn digest_email(cfg: &MailConfig, name: &str, to: &str, rows: &[Missed]) -> Email {
-    let mut html_items = Vec::new();
-    let mut text = format!("Bonjour {name},\n\nVous avez des messages non lus sur Causerie :\n\n");
+fn digest_email(tpl: &Template, cfg: &MailConfig, name: &str, to: &str, rows: &[Missed]) -> Email {
+    let mut html_items = String::new();
+    let mut text = String::new();
     for r in rows {
         let author = r.author.clone().or_else(|| r.bot_name.clone()).unwrap_or_else(|| "?".into());
         let place = if r.room_type == "dm" {
@@ -563,23 +540,26 @@ fn digest_email(cfg: &MailConfig, name: &str, to: &str, rows: &[Missed]) -> Emai
         let tag = if r.mentioned { " · vous êtes mentionné" } else { "" };
         let link = cfg.site_url.as_ref().map(|s| format!("{s}/?m={}", r.id));
         let excerpt_html = mail::escape(&excerpt).replace('\n', "<br>");
-        html_items.push(format!(
+        html_items.push_str(&paragraph(&format!(
             "<span style=\"color:#66788a;font-size:13px\">{} — {}{}</span><br>{}{}",
             mail::escape(&author),
             mail::escape(&place),
             tag,
             excerpt_html,
             link.as_ref().map(|l| format!(" <a href=\"{}\" style=\"color:#1f7a8c\">Ouvrir</a>", mail::escape(l))).unwrap_or_default()
-        ));
+        )));
         text.push_str(&format!("{author} — {place}{tag}\n{excerpt}\n{}\n\n", link.unwrap_or_default()));
         let _ = r.room_id;
     }
     let count = rows.len();
-    let subject = if count == 1 { "1 message non lu sur Causerie".to_string() } else { format!("{count} messages non lus sur Causerie") };
-    let mut paragraphs = vec![format!("Bonjour {},", mail::escape(name)), "Pendant votre absence :".into()];
-    paragraphs.extend(html_items);
-    let footer = "Pour changer la fréquence de ces emails ou les couper : Causerie › Mon profil › Emails.";
-    let html = mail::layout(&subject, &paragraphs, cfg.site_url.as_deref().map(|s| ("Ouvrir Causerie", s)), footer);
-    text.push_str(footer);
-    Email { to: to.to_string(), subject, text, html }
+    let number = if count == 1 { "1 message non lu".to_string() } else { format!("{count} messages non lus") };
+    tpl.email(
+        to.to_string(),
+        vec![
+            var("nom", name),
+            var("nombre", number),
+            var_html("messages", text, html_items),
+            var("lien", cfg.site_url.clone().unwrap_or_default()),
+        ],
+    )
 }

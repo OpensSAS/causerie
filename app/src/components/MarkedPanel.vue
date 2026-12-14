@@ -3,16 +3,17 @@
 import { computed, ref, watch } from 'vue';
 import { api } from '../api.js';
 import { state, toast } from '../store.js';
+import { t } from '../i18n.js';
 import PanelHead from './PanelHead.vue';
 import MessageResults from './MessageResults.vue';
 
 const props = defineProps({ kind: String }); // 'pinned' | 'saved'
 
 const list = ref(null);
-const title = computed(() => (props.kind === 'pinned' ? 'Messages épinglés' : 'Mis de côté'));
+const title = computed(() => (props.kind === 'pinned' ? t('Messages épinglés') : t('Mis de côté')));
 const empty = computed(() => (props.kind === 'pinned'
-  ? "Aucun message épinglé. Les propriétaires et modérateurs épinglent depuis le menu ⋯ d'un message."
-  : "Rien de côté. Menu ⋯ d'un message, puis « Mettre de côté », pour le retrouver ici."));
+  ? t("Aucun message épinglé. Les propriétaires et modérateurs épinglent depuis le menu ⋯ d'un message.")
+  : t("Rien de côté. Menu ⋯ d'un message, puis « Mettre de côté », pour le retrouver ici.")));
 
 async function load() {
   try {

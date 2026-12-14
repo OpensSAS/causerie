@@ -3,6 +3,7 @@ import { computed, ref } from 'vue';
 import { state, openDm, attempt } from '../store.js';
 import Modal from './Modal.vue';
 import Avatar from '../components/Avatar.vue';
+import { t } from '../i18n.js';
 
 const MAX_OTHERS = 9; // 10 participants au plus, soi compris
 
@@ -33,11 +34,11 @@ async function open() {
 </script>
 
 <template>
-  <Modal title="Nouveau message direct" @close="emit('close')">
+  <Modal :title="t('Nouveau message direct')" @close="emit('close')">
     <div v-if="chosen.length" class="chips">
-      <button v-for="u in chosen" :key="u.id" class="chip" title="Retirer" @click="toggle(u)">{{ u.displayName }} ×</button>
+      <button v-for="u in chosen" :key="u.id" class="chip" :title="t('Retirer')" @click="toggle(u)">{{ u.displayName }} ×</button>
     </div>
-    <input v-model="filter" class="search-input" autofocus placeholder="Chercher une ou plusieurs personnes"
+    <input v-model="filter" class="search-input" autofocus :placeholder="t('Chercher une ou plusieurs personnes')"
       @keydown.enter.prevent="list.length === 1 ? toggle(list[0]) : open()" />
     <ul class="browse-list pick-list">
       <li v-for="u in list" :key="u.id" :class="{ picked: selected.includes(u.id) }" @click="toggle(u)">
@@ -47,8 +48,8 @@ async function open() {
       </li>
     </ul>
     <div class="form-actions dm-actions">
-      <small class="muted">{{ selected.length > 1 ? `Conversation à ${selected.length + 1}` : `Jusqu'à ${MAX_OTHERS} personnes` }}</small>
-      <button class="btn primary" :disabled="!selected.length" @click="open">Écrire</button>
+      <small class="muted">{{ selected.length > 1 ? t('Conversation à {n}', { n: selected.length + 1 }) : t("Jusqu'à {n} personnes", { n: MAX_OTHERS }) }}</small>
+      <button class="btn primary" :disabled="!selected.length" @click="open">{{ t('Écrire') }}</button>
     </div>
   </Modal>
 </template>

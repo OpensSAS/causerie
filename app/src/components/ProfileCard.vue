@@ -2,6 +2,7 @@
 /** Fiche profil : nom, fonction, statut, présentation, et raccourcis (message, appel). */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { state, attempt, openDm, startCall } from '../store.js';
+import { t, dateLocale } from '../i18n.js';
 import Avatar from './Avatar.vue';
 import Emoji from './Emoji.vue';
 import Icon from './Icon.vue';
@@ -9,15 +10,15 @@ import Icon from './Icon.vue';
 const card = ref(null);
 const user = computed(() => state.users[state.profileCard?.userId]);
 const isMe = computed(() => user.value?.id === state.me.id);
-const PRESENCE = { online: 'En ligne', away: 'Absent', busy: 'Occupé', offline: 'Hors ligne' };
+const PRESENCE = { online: t('En ligne'), away: t('Absent'), busy: t('Occupé'), offline: t('Hors ligne') };
 const presence = computed(() => {
   const u = user.value;
   if (!u?.online) return 'offline';
   return u.presence && u.presence !== 'offline' ? u.presence : 'online';
 });
-const ROLES = { admin: 'Administrateur', guest: 'Invité' };
+const ROLES = { admin: t('Administrateur'), guest: t('Invité') };
 const until = computed(() => (user.value?.statusUntil
-  ? new Date(user.value.statusUntil).toLocaleString('fr-FR', { weekday: 'long', hour: '2-digit', minute: '2-digit' })
+  ? new Date(user.value.statusUntil).toLocaleString(dateLocale(), { weekday: 'long', hour: '2-digit', minute: '2-digit' })
   : ''));
 
 // Position : près de l'élément cliqué, sans déborder de la fenêtre.
@@ -58,7 +59,7 @@ async function call(kind) {
 </script>
 
 <template>
-  <div v-if="user" ref="card" class="profile-card popover" :style="style" role="dialog" :aria-label="`Profil de ${user.displayName}`">
+  <div v-if="user" ref="card" class="profile-card popover" :style="style" role="dialog" :aria-label="t('Profil de {nom}', { nom: user.displayName })">
     <div class="profile-card-head">
       <Avatar :user="user" :size="64" :online="!!user.online" />
       <div>
@@ -70,14 +71,14 @@ async function call(kind) {
     </div>
     <p v-if="user.statusText" class="profile-status">
       <Emoji v-if="user.statusEmoji" :value="user.statusEmoji" /> {{ user.statusText }}
-      <small v-if="until" class="muted">· jusqu’à {{ until }}</small>
+      <small v-if="until" class="muted">· {{ t('jusqu’à {date}', { date: until }) }}</small>
     </p>
     <p v-if="user.bio" class="profile-bio">{{ user.bio }}</p>
     <div v-if="!isMe && !user.bot" class="profile-actions">
-      <button class="btn primary" @click="message"><Icon name="send" :size="15" /> Message</button>
+      <button class="btn primary" @click="message"><Icon name="send" :size="15" /> {{ t('Message') }}</button>
       <template v-if="state.calls.enabled">
-        <button class="btn" title="Appel audio" @click="call('audio')"><Icon name="phone" :size="15" /></button>
-        <button class="btn" title="Appel vidéo" @click="call('video')"><Icon name="video" :size="15" /></button>
+        <button class="btn" :title="t('Appel audio')" @click="call('audio')"><Icon name="phone" :size="15" /></button>
+        <button class="btn" :title="t('Appel vidéo')" @click="call('video')"><Icon name="video" :size="15" /></button>
       </template>
     </div>
   </div>
