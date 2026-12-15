@@ -83,7 +83,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 
 /* ---------------- Boutons ---------------- */
 .btn {
-  display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; border-radius: var(--radius);
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 8px 14px; border-radius: var(--radius);
   border: 1px solid var(--line); background: var(--bg); font-weight: 500; white-space: nowrap;
 }
 .btn:hover { background: var(--bg-hover); }
@@ -1119,3 +1119,15 @@ video.attachment-media { max-height: 320px; background: #000; }
 /* Résultat d'une synchronisation SSO (Mon profil › Sécurité) */
 .notice.ok { background: color-mix(in srgb, var(--ok, #2e9e6b) 14%, transparent); color: var(--fg); }
 .notice.warn { background: color-mix(in srgb, var(--warn, #c98a1b) 18%, transparent); color: var(--fg); }
+
+/* Fenêtres sur téléphone : rien ne dépasse la largeur (boutons qui passent à la ligne, liste déroulante bornée). */
+.modal-backdrop { grid-template-columns: minmax(0, 1fr); justify-items: center; }
+.modal { min-width: 0; }
+.danger-zone { flex-wrap: wrap; }
+.modal-body { min-width: 0; }
+.form textarea { padding: 9px 11px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); font-weight: 400; color: var(--fg); font-size: var(--fs-base); resize: vertical; }
+.modal fieldset { min-width: 0; }
+.modal select, .modal input, .modal textarea { max-width: 100%; min-width: 0; }
+
+/* Annuaire : l'étiquette « invité » ne colle plus à l'identifiant. */
+.directory-main .guest-badge { margin-left: 6px; }
