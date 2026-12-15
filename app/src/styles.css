@@ -1082,3 +1082,40 @@ video.attachment-media { max-height: 320px; background: #000; }
 /* Choix de la langue (écran de connexion) */
 .login-lang { display: flex; justify-content: center; gap: 14px; }
 .login-lang .link { font-size: var(--fs-sm); color: var(--fg-dim); } .login-lang .link[aria-pressed="true"] { color: var(--fg); font-weight: 600; text-decoration: none; }
+
+/* ---------------- Barre du haut ---------------- */
+.app.has-topbar { grid-template-rows: auto minmax(0, 1fr); }
+.topbar {
+  grid-column: 1 / -1; position: relative; z-index: 25; display: grid; grid-template-columns: 244px minmax(0, 1fr) auto;
+  align-items: center; gap: 16px; padding: 6px 12px 6px 8px; background: var(--side-bg); color: var(--side-fg);
+  border-bottom: 1px solid rgba(255,255,255,.08);
+}
+.topbar .icon-btn { color: var(--side-fg-dim); }
+.topbar .icon-btn:hover, .topbar .icon-btn.on { background: var(--side-bg-2); color: #fff; }
+.topbar-tools { grid-column: 1; grid-row: 1; display: flex; align-items: center; gap: 2px; }
+.topbar-search { grid-column: 2; grid-row: 1; position: relative; width: 100%; max-width: 620px; justify-self: center; }
+.topbar-search > .icon { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: var(--side-fg-dim); pointer-events: none; }
+.topbar-search input {
+  width: 100%; padding: 7px 12px 7px 34px; border-radius: 6px; border: 1px solid transparent; background: var(--side-bg-2);
+  color: #fff; font-size: var(--fs-md);
+}
+.topbar-search input::placeholder { color: var(--side-fg-dim); }
+.topbar-search input:focus { outline: none; border-color: var(--brand-line); }
+.search-menu { top: calc(100% + 6px); left: 0; right: 0; max-height: 70vh; overflow-y: auto; }
+.search-menu button.on { background: var(--bg-hover); }
+.search-menu .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.topbar .me { grid-column: 3; grid-row: 1; flex: none; max-width: 340px; padding: 2px 6px 2px 4px; }
+.topbar .me-name small { max-width: 260px; }
+.topbar .user-menu { top: calc(100% + 4px); right: 8px; left: auto; }
+.topbar .view-menu, .topbar .create-menu { top: calc(100% + 4px); left: 8px; right: auto; }
+/* Téléphone : la barre est en tête du volet des conversations, le nom sur toute la largeur. */
+.topbar.compact { display: flex; flex-wrap: wrap; gap: 2px 6px; padding: 10px 8px 6px; border-bottom: 0; }
+.topbar.compact .me { flex: 1 1 100%; max-width: none; }
+.topbar.compact .me-name small { max-width: none; }
+.topbar.compact .topbar-tools { flex: 1; justify-content: flex-end; }
+.topbar.compact .user-menu { top: 58px; left: 10px; right: auto; }
+.topbar.compact .view-menu, .topbar.compact .create-menu { top: 100%; right: 8px; left: auto; }
+
+/* Résultat d'une synchronisation SSO (Mon profil › Sécurité) */
+.notice.ok { background: color-mix(in srgb, var(--ok, #2e9e6b) 14%, transparent); color: var(--fg); }
+.notice.warn { background: color-mix(in srgb, var(--warn, #c98a1b) 18%, transparent); color: var(--fg); }

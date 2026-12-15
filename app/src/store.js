@@ -30,6 +30,8 @@ const initial = () => ({
   holdUnread: {}, // roomId -> true : ne pas marquer comme lu automatiquement
   highlightId: null,
   toast: null,
+  // Résultat de la dernière « Resynchroniser maintenant » (Mon profil › Sécurité).
+  ssoSync: null,
   commands: [], // commandes « / » proposées dans la zone de saisie
   teams: [], // équipes : { id, name, handle, description, memberCount, mine }
   scheduled: { scheduled: [], reminders: [] }, // mes messages programmés et rappels
@@ -160,6 +162,18 @@ function endSession() {
   reset();
 }
 
+/** Résultat d'une synchronisation SSO, en une phrase. */
+export function ssoSyncText(r) {
+  if (!r || r.failed) return t("La synchronisation n'a pas abouti : le détail est dans le journal du serveur.");
+  if (!r.found) {
+    return t("Votre fournisseur d'identité ne transmet pas le champ « {champ} » : vos équipes n'ont pas changé. Un administrateur doit l'ajouter chez le fournisseur.", { champ: r.claim });
+  }
+  if (!r.received.length) return t("Votre fournisseur d'identité n'a transmis aucun groupe pour votre compte.");
+  const groupes = r.received.join(', ');
+  if (!r.teams.length) return t('Groupes reçus : {groupes}. Aucun ne correspond à une équipe de Causerie.', { groupes });
+  return t('Groupes reçus : {groupes}. Équipes : {equipes}.', { groupes, equipes: r.teams.join(', ') });
+}
+
 /** Retour du fournisseur SSO : ?sso=<code> (à échanger) ou ?sso_error=<message>. */
 export const ssoError = { value: '' };
 async function finishSso() {
@@ -172,11 +186,13 @@ async function finishSso() {
   history.replaceState(null, '', location.pathname + (params.size ? `?${params}` : ''));
   if (!code) return;
   try {
-    const { token } = await api.post('/auth/sso/exchange', { code, client: isApp ? 'app' : undefined });
+    const { token, ssoSync } = await api.post('/auth/sso/exchange', { code, client: isApp ? 'app' : undefined });
     if (token) setToken(token);
     if (sessionStorage.getItem('causerie.sso-resync')) {
       sessionStorage.removeItem('causerie.sso-resync');
-      setTimeout(() => toast(t('Synchronisation avec le SSO terminée'), 'info'), 800);
+      // Retour là d'où la synchronisation est partie, avec ce qu'elle a donné.
+      state.ssoSync = ssoSync ?? { failed: true };
+      state.modalRequest = 'settings:securite';
     }
     const next = sessionStorage.getItem('causerie.after-sso');
     sessionStorage.removeItem('causerie.after-sso');

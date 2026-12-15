@@ -325,19 +325,64 @@ async fn finish(state: &AppState, base: &str, code: &str, verifier: &str, nonce:
     let issuer = doc["issuer"].as_str().unwrap_or(&cfg.issuer);
     let claims = check_id_token(id_token, issuer, &cfg.client_id, nonce).map_err(|e| internal(AppError::internal(e)))?;
     let user_id = find_or_create(state, cfg, issuer, &claims).await?;
-    if let Err(e) = super::groups::sync_sso(state, user_id, &claims).await {
-        tracing::error!("SSO : synchronisation des groupes : {}", e.message);
+    let who = get_user(state, user_id).await.ok().flatten().map(|u| u.username).unwrap_or_else(|| format!("compte {user_id}"));
+    tracing::info!("SSO : connexion de {who} (compte {user_id})");
+    tracing::debug!("SSO : {who} : jeton d'identité : {claims}");
+    // Groupes : dans le jeton d'identité le plus souvent ; sinon userinfo, puis le jeton d'accès
+    // (Keycloak peut ne les mettre que là). Tous sont reçus directement du fournisseur, en HTTPS.
+    let claim = super::groups::sso_claim(state).await.map_err(internal)?;
+    let mut extra: Vec<(&str, Value)> = Vec::new();
+    if super::groups::claim_values(&claims, &claim).is_none() {
+        if let Some(access) = tokens["access_token"].as_str() {
+            if let Some(info) = userinfo(&doc, access).await {
+                tracing::debug!("SSO : {who} : userinfo : {info}");
+                extra.push(("userinfo", info));
+            }
+            if let Some(payload) = jwt_payload(access) {
+                tracing::debug!("SSO : {who} : jeton d'accès : {payload}");
+                extra.push(("jeton d'accès", payload));
+            }
+        }
     }
+    let mut sources: Vec<(&str, &Value)> = vec![("jeton d'identité", &claims)];
+    sources.extend(extra.iter().map(|(label, v)| (*label, v)));
+    let report = match super::groups::sync_sso(state, user_id, &who, &sources).await {
+        Ok(r) => serde_json::to_string(&r).ok(),
+        Err(e) => {
+            tracing::error!("SSO : {who} : synchronisation des groupes : {}", e.message);
+            None
+        }
+    };
     let one_time = new_token();
     sqlx::query("DELETE FROM oidc_codes WHERE created_at < ?").bind(now_ms() - CODE_TTL_MS).execute(&state.db).await.ok();
-    sqlx::query("INSERT INTO oidc_codes (code, user_id, created_at) VALUES (?, ?, ?)")
+    sqlx::query("INSERT INTO oidc_codes (code, user_id, report, created_at) VALUES (?, ?, ?, ?)")
         .bind(&one_time)
         .bind(user_id)
+        .bind(report)
         .bind(now_ms())
         .execute(&state.db)
         .await
         .map_err(|e| internal(e.into()))?;
     Ok(one_time)
+}
+
+/// Informations du compte lues chez le fournisseur (point « userinfo »), s'il en propose un.
+async fn userinfo(doc: &Value, access_token: &str) -> Option<Value> {
+    let url = doc["userinfo_endpoint"].as_str()?;
+    match CLIENT.get(url).bearer_auth(access_token).send().await.and_then(|r| r.error_for_status()) {
+        Ok(r) => r.bytes().await.ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()).filter(Value::is_object),
+        Err(e) => {
+            tracing::warn!("SSO : userinfo illisible ({url}) : {e}");
+            None
+        }
+    }
+}
+
+/// Contenu d'un jeton au format JWT (le jeton d'accès de Keycloak, par exemple) ; `None` s'il est opaque.
+fn jwt_payload(token: &str) -> Option<Value> {
+    let payload = token.split('.').nth(1)?;
+    let raw = URL_SAFE_NO_PAD.decode(payload.trim_end_matches('=')).ok()?;
+    serde_json::from_slice::<Value>(&raw).ok().filter(Value::is_object)
 }
 
 /// Lit et vérifie le jeton d'identité (émetteur, audience, expiration, nonce).
@@ -512,19 +557,20 @@ pub struct Exchange {
 /// POST /api/auth/sso/exchange : code à usage unique -> session.
 pub async fn exchange(State(state): State<AppState>, body: Bytes) -> AppResult<Response> {
     let input: Exchange = parse(&body)?;
-    let row: Option<i64> = sqlx::query_scalar("SELECT user_id FROM oidc_codes WHERE code = ? AND created_at > ?")
+    let row: Option<(i64, Option<String>)> = sqlx::query_as("SELECT user_id, report FROM oidc_codes WHERE code = ? AND created_at > ?")
         .bind(&input.code)
         .bind(now_ms() - CODE_TTL_MS)
         .fetch_optional(&state.db)
         .await?;
     sqlx::query("DELETE FROM oidc_codes WHERE code = ?").bind(&input.code).execute(&state.db).await?;
-    let Some(user_id) = row else { fail!(unauthorized, "Connexion expirée : recommencez.") };
+    let Some((user_id, report)) = row else { fail!(unauthorized, "Connexion expirée : recommencez.") };
     let Some(user) = get_user(&state, user_id).await? else { fail!(unauthorized, "Compte introuvable") };
     if user.disabled {
         fail!(forbidden, "Ce compte est désactivé");
     }
     super::audit::log(&state, user.id, "auth.login_sso", "", json!({})).await;
-    sso_session(&state, &user, input.client.as_deref() == Some("app")).await
+    let report = report.and_then(|r| serde_json::from_str::<Value>(&r).ok());
+    sso_session(&state, &user, input.client.as_deref() == Some("app"), report).await
 }
 
 // ---------------------------------------------------------------------------

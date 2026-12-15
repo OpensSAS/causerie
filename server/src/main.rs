@@ -32,11 +32,20 @@ use crate::{config::Config, realtime::Hub, state::AppState};
 #[tokio::main]
 async fn main() {
     let _ = dotenvy::dotenv();
+    // Niveau du journal : LOG_LEVEL = error, warn, info (défaut), debug ou trace. « debug » détaille
+    // ce que fait Causerie (contenu des jetons SSO compris) sans noyer le journal sous les bibliothèques.
+    // RUST_LOG, s'il est défini, garde la main (réglage fin par module).
+    let level = std::env::var("LOG_LEVEL").unwrap_or_default().trim().to_lowercase();
+    let filter = match level.as_str() {
+        "error" => "error".to_string(),
+        "warn" => "warn".to_string(),
+        "debug" | "trace" => format!("info,sqlx=warn,causerie={level}"),
+        _ => "info,sqlx=warn".to_string(),
+    };
     tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info,sqlx=warn".into()),
-        )
+        .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| filter.into()))
         .init();
+    tracing::info!("journal : niveau {}", if level.is_empty() { "info" } else { level.as_str() });
 
     let config = Config::from_env();
     std::fs::create_dir_all(config.data_dir.join("uploads")).expect("impossible de créer DATA_DIR");

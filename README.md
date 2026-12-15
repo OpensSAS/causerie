@@ -110,6 +110,7 @@ Ouvrez l'adresse du serveur : le premier compte créé devient administrateur, e
 | `SECURE_COOKIES` | automatique | Cookie réservé au HTTPS. Activé tout seul quand `PUBLIC_URL` commence par `https://` ; `true` ou `false` pour forcer |
 | `SESSION_DAYS` | `30` | Durée d'une session inactive |
 | `ALLOWED_ORIGINS` | (vide) | Autres origines autorisées à appeler l'API, séparées par des virgules |
+| `LOG_LEVEL` | `info` | Niveau du journal du serveur : `error`, `warn`, `info`, `debug` ou `trace`. `debug` détaille chaque connexion SSO (contenu des jetons reçus compris) : à n'activer que le temps d'un diagnostic |
 | `LINK_PREVIEWS` | `true` | Aperçus de liens. Le serveur lit la page partagée (le site voit l'IP du serveur, jamais celle des utilisateurs). Les adresses internes et privées sont refusées. `false` pour couper |
 | `PUBLIC_URL` | (déduite de la requête) | Adresse publique, ex. `https://chat.exemple.fr`. Recommandée derrière un proxy : sert aux retours SSO, à OAuth/MCP et aux webhooks |
 | `OIDC_ISSUER` | (vide : réglage dans l'administration) | Adresse du fournisseur d'identité, ex. `https://login.microsoftonline.com/<tenant>/v2.0` |

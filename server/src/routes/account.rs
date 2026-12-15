@@ -142,8 +142,9 @@ pub(super) async fn create_sso_user(state: &AppState, username: &str, display_na
 }
 
 /// Session ouverte après une connexion SSO (cookie pour le navigateur, jeton pour l'application).
-pub(super) async fn sso_session(state: &AppState, user: &UserRow, app_client: bool) -> AppResult<Response> {
-    session_response(state, user, app_client, StatusCode::OK).await
+/// Session ouverte par SSO. `sync` : ce que la connexion a donné côté équipes (voir `groups::SsoReport`).
+pub(super) async fn sso_session(state: &AppState, user: &UserRow, app_client: bool, sync: Option<Value>) -> AppResult<Response> {
+    session_response(state, user, app_client, StatusCode::OK, sync).await
 }
 
 fn validate_new_user(input: &NewUser) -> AppResult<()> {
@@ -154,14 +155,19 @@ fn validate_new_user(input: &NewUser) -> AppResult<()> {
 }
 
 /// Réponse de connexion : cookie pour le navigateur, jeton dans le corps pour l'application.
-async fn session_response(state: &AppState, user: &UserRow, app_client: bool, status: StatusCode) -> AppResult<Response> {
+async fn session_response(state: &AppState, user: &UserRow, app_client: bool, status: StatusCode, sso_sync: Option<Value>) -> AppResult<Response> {
     let token = create_session(state, user.id).await?;
     let mut user_json = public_user(state, user).await;
     user_json["prefs"] = get_prefs(state, user.id).await?;
-    if app_client {
-        return Ok((status, Json(json!({ "user": user_json, "token": token }))).into_response());
+    let mut body = json!({ "user": user_json });
+    if let Some(sync) = sso_sync {
+        body["ssoSync"] = sync;
     }
-    Ok((status, AppendHeaders([(SET_COOKIE, session_cookie(state, &token))]), Json(json!({ "user": user_json }))).into_response())
+    if app_client {
+        body["token"] = json!(token);
+        return Ok((status, Json(body)).into_response());
+    }
+    Ok((status, AppendHeaders([(SET_COOKIE, session_cookie(state, &token))]), Json(body)).into_response())
 }
 
 pub async fn register(State(state): State<AppState>, ClientIp(ip): ClientIp, body: Bytes) -> AppResult<Response> {
@@ -187,7 +193,7 @@ pub async fn register(State(state): State<AppState>, ClientIp(ip): ClientIp, bod
 
     let user = get_user(&state, id).await?.ok_or_else(|| AppError::internal("compte introuvable"))?;
     state.hub.broadcast(&json!({ "type": "user.updated", "user": public_user(&state, &user).await })).await;
-    session_response(&state, &user, input.client.as_deref() == Some("app"), StatusCode::CREATED).await
+    session_response(&state, &user, input.client.as_deref() == Some("app"), StatusCode::CREATED, None).await
 }
 
 /// Création du compte sous verrou : le rôle dépend du nombre de comptes à cet instant précis.
@@ -262,7 +268,7 @@ pub async fn login(State(state): State<AppState>, ClientIp(ip): ClientIp, body: 
     }
     state.limits.clear(&user_key);
     super::audit::log(&state, user.id, "auth.login", "", json!({ "ip": ip })).await;
-    session_response(&state, &user, input.client.as_deref() == Some("app"), StatusCode::OK).await
+    session_response(&state, &user, input.client.as_deref() == Some("app"), StatusCode::OK, None).await
 }
 
 pub async fn logout(State(state): State<AppState>, user: AuthUser) -> AppResult<Response> {
@@ -595,7 +601,7 @@ pub(super) async fn create_invited_user(
     tx.commit().await?;
     let user = get_user(state, id).await?.ok_or_else(|| AppError::internal("compte introuvable"))?;
     state.hub.broadcast(&json!({ "type": "user.updated", "user": public_user(state, &user).await })).await;
-    Ok((id, session_response(state, &user, app_client, StatusCode::CREATED).await?))
+    Ok((id, session_response(state, &user, app_client, StatusCode::CREATED, None).await?))
 }
 
 pub async fn admin_list(State(state): State<AppState>, _admin: AdminUser) -> AppResult<Json<Value>> {

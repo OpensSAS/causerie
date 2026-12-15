@@ -205,6 +205,7 @@
   "Vos équipes et vos accès suivent votre fournisseur d'identité à chaque connexion.": "Your teams and access follow your identity provider each time you sign in.",
   "Si un changement n'apparaît pas encore ici, relancez la synchronisation : vous passez par le fournisseur puis revenez ici.": "If a change does not show here yet, run the synchronisation again: you go through the provider and then come back here.",
   "Resynchroniser maintenant": "Resynchronise now",
+  "Dernière synchronisation": "Last synchronisation",
   "Double authentification": "Two-factor authentication",
   "Gardez ces codes de secours en lieu sûr.": "Keep these recovery codes somewhere safe.",
   "Chacun permet une connexion si vous n'avez plus votre téléphone, une seule fois. Ils ne seront plus affichés.": "Each one lets you sign in once if you no longer have your phone. They will not be shown again.",

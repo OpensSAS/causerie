@@ -2,7 +2,7 @@
 import { onMounted, reactive, ref } from 'vue';
 import { notificationPermission, requestNotificationPermission, autostartEnabled, setAutostart } from '../native.js';
 import { api, serverUrl, absolute, isApp } from '../api.js';
-import { state, attempt, toast, setStatus, setPrefs, uploadAvatar, removeAvatar } from '../store.js';
+import { state, attempt, toast, setStatus, setPrefs, uploadAvatar, removeAvatar, ssoSyncText } from '../store.js';
 import Icon from '../components/Icon.vue';
 import Avatar from '../components/Avatar.vue';
 import StatusEditor from '../components/StatusEditor.vue';
@@ -335,6 +335,9 @@ const SIZES = [['small', t('Petit')], ['normal', t('Normal')], ['large', t('Gran
       <h4>{{ t('Synchronisation avec {nom}', { nom: state.me.ssoName }) }}</h4>
       <p class="muted small">{{ t("Vos équipes et vos accès suivent votre fournisseur d'identité à chaque connexion.") }}
         {{ t("Si un changement n'apparaît pas encore ici, relancez la synchronisation : vous passez par le fournisseur puis revenez ici.") }}</p>
+      <p v-if="state.ssoSync" class="notice" :class="state.ssoSync.found && state.ssoSync.teams.length ? 'ok' : 'warn'" role="status">
+        <strong>{{ t('Dernière synchronisation') }}</strong> — {{ ssoSyncText(state.ssoSync) }}
+      </p>
       <div class="form-actions"><button type="button" class="btn" @click="resyncSso">{{ t('Resynchroniser maintenant') }}</button></div>
     </section>
 

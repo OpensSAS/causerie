@@ -5,6 +5,8 @@ import { branding } from './branding.js';
 import { setUnreadBadge } from './native.js';
 import Login from './components/Login.vue';
 import OAuthAuthorize from './components/OAuthAuthorize.vue';
+import TopBar from './components/TopBar.vue';
+import { wide } from './viewport.js';
 import Sidebar from './components/Sidebar.vue';
 import RoomView from './components/RoomView.vue';
 import SidePanel from './components/SidePanel.vue';
@@ -33,6 +35,7 @@ function closeSettings() {
 function onModal(name) {
   if (name === 'profile') openSettings('profil');
   else if (name === 'admin') openSettings('comptes');
+  else if (name.startsWith('settings:')) openSettings(name.slice(9));
   else modal.value = name;
 }
 // Autorisation d'un assistant IA (OAuth) : page à part, après connexion.
@@ -41,7 +44,7 @@ watch(() => state.modalRequest, (name) => {
   if (!name) return;
   onModal(name);
   state.modalRequest = null;
-});
+}, { immediate: true });
 // Fiche profil ouverte : fermée en passant aux réglages.
 watch(settings, () => (state.profileCard = null));
 const authorizing = new URLSearchParams(location.search).has('oauth_authorize');
@@ -63,7 +66,8 @@ watchEffect(() => {
     <OAuthAuthorize v-if="state.me && authorizing" />
     <template v-else-if="state.me">
       <!-- Les conversations restent affichées sous la page des réglages : on y revient là où on les avait laissées. -->
-      <div class="app" :inert="settings !== null" :class="{ 'with-panel': state.panel, 'nav-open': navOpen }">
+      <div class="app" :inert="settings !== null" :class="{ 'with-panel': state.panel, 'nav-open': navOpen, 'has-topbar': wide }">
+        <TopBar v-if="wide" @modal="onModal" />
         <Sidebar @modal="onModal" @navigate="navOpen = false" />
         <div class="nav-scrim" @click="navOpen = false" />
         <RoomView @modal="onModal" @menu="navOpen = true" />

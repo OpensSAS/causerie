@@ -25,7 +25,7 @@ use crate::{
 };
 
 /// Revendication du jeton qui porte les groupes (réglable : « groups », « roles »…).
-async fn sso_claim(state: &AppState) -> AppResult<String> {
+pub async fn sso_claim(state: &AppState) -> AppResult<String> {
     let raw: Option<String> = sqlx::query_scalar("SELECT value FROM site_settings WHERE name = 'groups'")
         .fetch_optional(&state.db)
         .await?;
@@ -183,23 +183,69 @@ async fn group_member_ids(state: &AppState, group_id: i64) -> AppResult<Vec<i64>
     Ok(sqlx::query_scalar("SELECT user_id FROM group_members WHERE group_id = ?").bind(group_id).fetch_all(&state.db).await?)
 }
 
-/// Connexion SSO : groupes du jeton → groupes de Causerie. Si le jeton ne porte pas la revendication,
-/// rien ne change (un fournisseur mal réglé ne vide pas les groupes de tout le monde).
-pub async fn sync_sso(state: &AppState, user_id: i64, claims: &Value) -> AppResult<()> {
+/// Groupes portés par un jeu de revendications. `path` : nom du champ (« groups ») ou chemin à points
+/// (« realm_access.roles », pour les rôles de Keycloak). `None` : le champ n'y est pas.
+pub fn claim_values(claims: &Value, path: &str) -> Option<Vec<String>> {
+    let v = claims.get(path).or_else(|| path.split('.').try_fold(claims, |v, key| v.get(key)))?;
+    match v {
+        Value::Array(a) => Some(a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect()),
+        Value::String(s) => Some(s.split([',', ' ']).filter(|x| !x.is_empty()).map(str::to_string).collect()),
+        _ => None,
+    }
+}
+
+/// Un groupe du fournisseur correspond-il au « nom SSO » d'une équipe ? Sans tenir compte de la casse,
+/// ni du chemin : Keycloak envoie « /salaries » ou « /societe/salaries » quand il transmet le chemin complet.
+fn same_group(received: &str, sso_name: &str) -> bool {
+    let (r, s) = (received.trim().trim_matches('/'), sso_name.trim().trim_matches('/'));
+    r.eq_ignore_ascii_case(s) || r.rsplit('/').next().is_some_and(|last| last.eq_ignore_ascii_case(s))
+}
+
+/// Ce qu'une connexion SSO a donné : pour le journal du serveur et pour l'écran « Mon profil ».
+#[derive(Default, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SsoReport {
+    /// Champ attendu (réglage des équipes).
+    pub claim: String,
+    /// Le fournisseur a-t-il transmis ce champ ?
+    pub found: bool,
+    /// Où il a été lu : jeton d'identité, userinfo, jeton d'accès.
+    pub source: String,
+    /// Groupes reçus du fournisseur.
+    pub received: Vec<String>,
+    /// Équipes de Causerie retenues.
+    pub teams: Vec<String>,
+}
+
+/// Connexion SSO : groupes transmis par le fournisseur → équipes de Causerie. `sources` : les jeux de
+/// revendications reçus (jeton d'identité, userinfo, jeton d'accès), le premier qui porte le champ sert.
+/// Si aucun ne le porte, rien ne change (un fournisseur mal réglé ne vide pas les équipes de tout le monde).
+pub async fn sync_sso(state: &AppState, user_id: i64, who: &str, sources: &[(&str, &Value)]) -> AppResult<SsoReport> {
     let claim = sso_claim(state).await?;
-    let names: Vec<String> = match &claims[claim.as_str()] {
-        Value::Array(a) => a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect(),
-        Value::String(s) => s.split([',', ' ']).filter(|x| !x.is_empty()).map(str::to_string).collect(),
-        _ => {
-            tracing::info!("SSO : pas de revendication « {claim} » dans le jeton, groupes inchangés");
-            return Ok(());
+    let mut report = SsoReport { claim: claim.clone(), ..Default::default() };
+    let Some((source, names)) = sources.iter().find_map(|(label, claims)| claim_values(claims, &claim).map(|n| (*label, n))) else {
+        for (label, claims) in sources {
+            let keys: Vec<&str> = claims.as_object().map(|o| o.keys().map(String::as_str).collect()).unwrap_or_default();
+            tracing::warn!("SSO : {who} : champ « {claim} » absent du {label}. Champs reçus : {}", keys.join(", "));
         }
+        tracing::warn!("SSO : {who} : aucun groupe transmis par le fournisseur, équipes inchangées");
+        return Ok(report);
     };
-    let mapped: Vec<(i64, String)> = sqlx::query_as("SELECT id, sso_name FROM user_groups WHERE sso_name IS NOT NULL")
+    report.found = true;
+    report.source = source.to_string();
+    report.received = names.clone();
+    let mapped: Vec<(i64, String, String)> = sqlx::query_as("SELECT id, name, sso_name FROM user_groups WHERE sso_name IS NOT NULL")
         .fetch_all(&state.db)
         .await?;
-    let wanted: HashSet<i64> =
-        mapped.iter().filter(|(_, sso)| names.iter().any(|n| n.eq_ignore_ascii_case(sso))).map(|(id, _)| *id).collect();
+    let kept: Vec<&(i64, String, String)> = mapped.iter().filter(|(_, _, sso)| names.iter().any(|n| same_group(n, sso))).collect();
+    let wanted: HashSet<i64> = kept.iter().map(|(id, _, _)| *id).collect();
+    report.teams = kept.iter().map(|(_, name, _)| name.clone()).collect();
+    tracing::info!(
+        "SSO : {who} : champ « {claim} » lu dans le {source} : [{}] ; équipes retenues : [{}] ; noms SSO attendus : [{}]",
+        names.join(", "),
+        report.teams.join(", "),
+        mapped.iter().map(|(_, _, sso)| sso.as_str()).collect::<Vec<_>>().join(", "),
+    );
     let current: Vec<i64> = sqlx::query_scalar("SELECT group_id FROM group_members WHERE user_id = ? AND source = 'sso'")
         .bind(user_id)
         .fetch_all(&state.db)
@@ -219,7 +265,8 @@ pub async fn sync_sso(state: &AppState, user_id: i64, claims: &Value) -> AppResu
             .execute(&state.db)
             .await?;
     }
-    sync_user(state, user_id).await
+    sync_user(state, user_id).await?;
+    Ok(report)
 }
 
 /* ------------------------------ Administration ------------------------------ */

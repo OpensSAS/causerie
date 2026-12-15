@@ -21,6 +21,6 @@ const emit = defineEmits(['modal']);
     <MarkedPanel v-else-if="state.panel.type === 'pinned' || state.panel.type === 'saved'" :key="state.panel.type" :kind="state.panel.type" />
     <ThreadsPanel v-else-if="state.panel.type === 'threads'" />
     <ScheduledPanel v-else-if="state.panel.type === 'scheduled'" />
-    <SearchPanel v-else-if="state.panel.type === 'search'" :room-id="state.panel.roomId" />
+    <SearchPanel v-else-if="state.panel.type === 'search'" :key="state.panel.nonce ?? 0" :room-id="state.panel.roomId" :query="state.panel.query" />
   </aside>
 </template>

@@ -6,9 +6,9 @@ import { t } from '../i18n.js';
 import PanelHead from './PanelHead.vue';
 import MessageResults from './MessageResults.vue';
 
-const props = defineProps({ roomId: { type: Number, default: null } });
+const props = defineProps({ roomId: { type: Number, default: null }, query: { type: String, default: '' } });
 
-const query = ref('');
+const query = ref(props.query);
 const scope = ref(props.roomId ? 'room' : 'all');
 // Filtres : auteur, période, avec fichier.
 const author = ref('');
@@ -45,7 +45,7 @@ watch([query, scope, author, period, hasFile, () => state.currentRoomId], () => 
       .then((r) => ticket === searchId && (results.value = r.results))
       .catch((e) => toast(e.message));
   }, 250);
-});
+}, { immediate: true });
 onBeforeUnmount(() => clearTimeout(timer));
 
 function clearFilters() {

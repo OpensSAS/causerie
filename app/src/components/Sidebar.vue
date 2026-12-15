@@ -1,33 +1,16 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
-import { state, openRoom, openHome, openDirectory, can, followedThreads, logout, setPanel, markRoomUnread, markRoomRead, setRoomNotify, setStatus, setFavorite, setPrefs, attempt } from '../store.js';
+import { state, openRoom, openHome, openDirectory, followedThreads, setPanel, markRoomUnread, markRoomRead, setRoomNotify, setFavorite, attempt } from '../store.js';
+import { wide } from '../viewport.js';
 import { formatShort, roomIcon } from '../format.js';
 import { t } from '../i18n.js';
 import Avatar from './Avatar.vue';
 import Icon from './Icon.vue';
-import Emoji from './Emoji.vue';
+import TopBar from './TopBar.vue';
 
 const emit = defineEmits(['modal', 'navigate']);
 const filter = ref('');
 const menu = ref(null); // { roomId, x, y }
-const userMenu = ref(false);
-const viewMenu = ref(false);
-const createMenu = ref(false);
-
-const STATUS_LABEL = { online: t('En ligne'), away: t('Absent'), busy: t('Occupé'), offline: t('Hors ligne') };
-const STATUSES = [
-  { value: 'auto', label: t('Automatique') },
-  { value: 'busy', label: t('Occupé') },
-  { value: 'away', label: t('Absent') },
-];
-const meLine = computed(() => {
-  if (!state.connected) return t('Reconnexion…');
-  return state.me.statusText || STATUS_LABEL[state.me.presence] || t('En ligne');
-});
-function pickStatus(value) {
-  userMenu.value = false;
-  attempt(() => setStatus({ status: value }));
-}
 const muted = (r) => r.notify === 'none';
 const isUnread = (r) => r.mentions > 0 || r.markedUnread || (r.unread > 0 && !muted(r));
 const NOTIFY = [
@@ -36,15 +19,11 @@ const NOTIFY = [
   { value: 'mentions', label: t('Mentions seulement') },
   { value: 'none', label: t('Sourdine') },
 ];
-// Préférences d'affichage de la barre latérale (suivies d'un appareil à l'autre).
+// Préférences d'affichage de la liste (réglées depuis la barre du haut).
 const prefs = computed(() => state.me.prefs ?? {});
 const view = computed(() => prefs.value.sidebarView || 'medium');
 const showAvatars = computed(() => prefs.value.sidebarAvatars !== false);
 const flag = (key, def) => prefs.value[key] ?? def;
-const setPref = (p) => attempt(() => setPrefs(p));
-const VIEWS = [['extended', t('Étendu'), 'listOrdered'], ['medium', t('Moyen'), 'listBullet'], ['condensed', t('Condensé'), 'menu']];
-const SORTS = [['activity', t('Activité'), 'clock'], ['name', t('Nom'), 'sort']];
-const GROUPS = [['groupUnread', t('Non lu'), 'unread', false], ['groupFavorites', t('Favoris'), 'star', true], ['groupTypes', t('Types'), 'layout', true]];
 
 const list = computed(() => {
   const f = filter.value.toLowerCase();
@@ -99,20 +78,7 @@ function go(id) {
   emit('navigate');
 }
 
-/** Ouvre un menu (en fermant les autres) ; un second clic le referme. */
-function toggleMenu(name) {
-  const which = { user: userMenu, view: viewMenu, create: createMenu }[name];
-  const open = which.value;
-  closeMenus();
-  which.value = !open;
-}
-
-function closeMenus() {
-  menu.value = null;
-  userMenu.value = false;
-  viewMenu.value = false;
-  createMenu.value = false;
-}
+const closeMenus = () => (menu.value = null);
 
 // Les menus se ferment au clic ailleurs dans la fenêtre et avec Échap.
 const onKey = (e) => e.key === 'Escape' && closeMenus();
@@ -125,88 +91,18 @@ onBeforeUnmount(() => {
   document.removeEventListener('keydown', onKey);
 });
 
-function create(name) {
-  createMenu.value = false;
-  emit('modal', name);
-}
-
 function menuAction(fn) {
   const id = menu.value.roomId;
   menu.value = null;
   attempt(() => fn(id));
 }
 
-function openModal(name) {
-  userMenu.value = false;
-  emit('modal', name);
-}
 </script>
 
 <template>
   <aside class="sidebar" @click="closeMenus">
-    <header class="sidebar-head">
-      <button class="me" @click.stop="toggleMenu('user')">
-        <Avatar :user="state.me" :size="32" :online="state.connected" />
-        <span class="me-name">
-          <strong>{{ state.me.displayName }}</strong>
-          <small :title="meLine">{{ meLine }}</small>
-        </span>
-      </button>
-      <button class="icon-btn" :class="{ on: viewMenu }" :title="t('Affichage de la liste')" @click.stop="toggleMenu('view')">
-        <Icon name="sort" />
-      </button>
-      <button class="icon-btn" :class="{ on: createMenu }" :title="t('Créer')" @click.stop="toggleMenu('create')">
-        <Icon name="plus" />
-      </button>
-      <button class="icon-btn" :title="t('Mis de côté')" @click="setPanel({ type: 'saved' }); emit('navigate')">
-        <Icon name="bookmark" />
-      </button>
-      <button class="icon-btn" :title="t('Rechercher dans les messages')" @click="setPanel({ type: 'search' }); emit('navigate')">
-        <Icon name="search" />
-      </button>
-      <div v-if="viewMenu" class="popover view-menu" role="menu" @click.stop>
-        <div class="menu-label">{{ t('Afficher') }}</div>
-        <button v-for="v in VIEWS" :key="v[0]" role="menuitemradio" :aria-checked="view === v[0]" @click="setPref({ sidebarView: v[0] })">
-          <Icon :name="v[2]" /> <span>{{ v[1] }}</span> <span class="radio" :class="{ on: view === v[0] }" />
-        </button>
-        <button role="menuitemcheckbox" :aria-checked="showAvatars" @click="setPref({ sidebarAvatars: !showAvatars })">
-          <Icon name="user" /> <span>{{ t('Avatars') }}</span> <span class="switch" :class="{ on: showAvatars }" />
-        </button>
-        <hr />
-        <div class="menu-label">{{ t('Trier par') }}</div>
-        <button v-for="o in SORTS" :key="o[0]" role="menuitemradio" :aria-checked="flag('sidebarSort', 'activity') === o[0]"
-          @click="setPref({ sidebarSort: o[0] })">
-          <Icon :name="o[2]" /> <span>{{ o[1] }}</span> <span class="radio" :class="{ on: flag('sidebarSort', 'activity') === o[0] }" />
-        </button>
-        <hr />
-        <div class="menu-label">{{ t('Regrouper par') }}</div>
-        <button v-for="o in GROUPS" :key="o[0]" role="menuitemcheckbox" :aria-checked="flag(o[0], o[3])" @click="setPref({ [o[0]]: !flag(o[0], o[3]) })">
-          <Icon :name="o[2]" /> <span>{{ o[1] }}</span> <span class="check-box" :class="{ on: flag(o[0], o[3]) }" />
-        </button>
-      </div>
-      <div v-if="createMenu" class="popover create-menu" role="menu" @click.stop>
-        <button @click="create('newDm')"><Icon name="users" /> {{ t('Message direct') }}</button>
-        <template v-if="state.me.role !== 'guest'">
-          <button v-if="can('create-channel') || can('create-private')" @click="create('newRoom')"><Icon name="hash" /> {{ t('Canal') }}</button>
-          <template v-if="can('browse-directory')">
-            <hr />
-            <button @click="create('browse')"><Icon name="compass" /> {{ t('Parcourir les canaux') }}</button>
-          </template>
-        </template>
-      </div>
-      <div v-if="userMenu" class="popover user-menu" @click.stop>
-        <button v-for="st in STATUSES" :key="st.value" @click="pickStatus(st.value)">
-          <Icon :name="(state.me.status || 'auto') === st.value ? 'check' : 'blank'" /> {{ st.label }}
-        </button>
-        <hr />
-        <button @click="openModal('status')"><Emoji v-if="state.me.statusEmoji" :value="state.me.statusEmoji" /><Icon v-else name="smile" />
-          {{ state.me.statusText ? state.me.statusText : t('Définir un statut') }}</button>
-        <hr />
-        <button @click="openModal('profile')"><Icon name="settings" /> {{ t('Réglages') }}</button>
-        <button v-if="state.me.role === 'admin'" @click="openModal('admin')"><Icon name="shield" /> {{ t('Administration') }}</button>
-        <button @click="logout()"><Icon name="logout" /> {{ t('Se déconnecter') }}</button>
-      </div>
-    </header>
+    <!-- Sur téléphone, pas de barre en haut de l'écran : elle se loge ici. -->
+    <TopBar v-if="!wide" compact @modal="emit('modal', $event)" @navigate="emit('navigate')" />
 
     <div class="sidebar-filter">
       <input v-model="filter" :placeholder="t('Filtrer les conversations')" />
