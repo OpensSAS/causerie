@@ -15,6 +15,7 @@ import Icon from './Icon.vue';
 import EmojiPicker from './EmojiPicker.vue';
 import Emoji from './Emoji.vue';
 import LinkPreview from './LinkPreview.vue';
+import { gifOf } from '../gifs.js';
 import HistoryModal from '../modals/HistoryModal.vue';
 import RichEditor from './RichEditor.vue';
 import { t } from '../i18n.js';
@@ -69,7 +70,11 @@ const showHistory = ref(false);
 const canSeeHistory = computed(() => props.canModerate || mine.value);
 const canPin = computed(() => !props.message.parentId && (props.canModerate || room.value?.type === 'dm'));
 const saved = computed(() => !!state.saved[props.message.id]);
-const link = computed(() => firstLink(props.message.body));
+// Message fait d'un seul GIF (Giphy, Klipy) : affiché comme une image, sans aperçu de lien.
+// Image introuvable chez le fournisseur : on retombe sur le lien.
+const gifBroken = ref(false);
+const gif = computed(() => (gifBroken.value ? null : gifOf(props.message.body)));
+const link = computed(() => (gif.value ? null : firstLink(props.message.body)));
 const quoteHtml = computed(() => (props.message.quote ? renderMarkdown(props.message.quote.body, state.me.username) : ''));
 
 // Le menu s'ouvre vers le haut s'il n'y a pas la place en dessous.
@@ -190,7 +195,8 @@ onBeforeUnmount(() => window.removeEventListener('causerie:edit', onEditLast));
         <small>{{ t('Échap pour annuler · Entrée pour enregistrer') }}</small>
       </div>
       <div v-else-if="message.body" class="message-body" :class="{ 'big-emoji': bigEmoji }">
-        <span v-html="html" />
+        <a v-if="gif" class="gif-embed" :href="gif" target="_blank" rel="noopener noreferrer"><img :src="gif" :alt="t('GIF animé')" loading="lazy" @error="gifBroken = true" /></a>
+        <span v-else v-html="html" />
         <button v-if="message.editedAt && canSeeHistory" class="edited link" :title="t(`Modifié le {date} : voir l'historique`, { date: formatDateTime(message.editedAt) })" @click="showHistory = true"> {{ t('(modifié)') }}</button>
         <span v-else-if="message.editedAt" class="edited" :title="formatDateTime(message.editedAt)"> {{ t('(modifié)') }}</span>
         <HistoryModal v-if="showHistory" :message-id="message.id" @close="showHistory = false" />

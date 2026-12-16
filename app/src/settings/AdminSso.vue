@@ -3,6 +3,7 @@ import { computed, onMounted, reactive, ref } from 'vue';
 import { api } from '../api.js';
 import { attempt, toast } from '../store.js';
 import { t } from '../i18n.js';
+import AdminSsoSync from './AdminSsoSync.vue';
 
 const s = ref(null); // réglages enregistrés
 const form = reactive({});
@@ -160,4 +161,5 @@ async function copy(text) {
       <button class="btn primary">{{ t('Enregistrer') }}</button>
     </fieldset>
   </form>
+  <AdminSsoSync v-if="s" :key="`${s.enabled}-${s.issuer}-${s.scopes}`" />
 </template>

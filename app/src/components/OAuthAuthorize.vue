@@ -9,6 +9,8 @@ const { oauth_authorize: _, ...params } = Object.fromEntries(new URLSearchParams
 const info = ref(null);
 const error = ref('');
 const access = ref('read');
+// Réglages du serveur : proposé aux seuls administrateurs, jamais coché d'office.
+const admin = ref(false);
 const busy = ref(false);
 
 onMounted(async () => {
@@ -23,7 +25,7 @@ onMounted(async () => {
 async function decide(allow) {
   busy.value = true;
   try {
-    const { redirect } = await api.post('/oauth/decide', { ...params, granted: allow ? access.value : undefined });
+    const { redirect } = await api.post('/oauth/decide', { ...params, granted: allow ? access.value + (admin.value ? ' admin' : '') : undefined });
     location.href = redirect;
   } catch (err) {
     error.value = err.message;
@@ -62,6 +64,11 @@ async function decide(allow) {
               <span class="muted small">{{ t('En plus : publier des messages et des réactions en votre nom.') }}</span></span>
           </label>
         </fieldset>
+        <label v-if="info.scopes.includes('admin')" class="consent-choice">
+          <input v-model="admin" type="checkbox" />
+          <span><strong>{{ t('Administration') }}</strong><br />
+            <span class="muted small">{{ t("En plus : lire et modifier les modèles d'emails du serveur. À n'accorder qu'à un assistant en qui vous avez toute confiance.") }}</span></span>
+        </label>
         <p class="muted small">{{ t('Uniquement dans les salons dont vous êtes membre. Vous pourrez retirer cet accès à tout moment depuis votre profil (« Assistants IA »).') }}</p>
         <div class="form-actions">
           <button class="btn" :disabled="busy" @click="decide(false)">{{ t('Refuser') }}</button>

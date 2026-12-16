@@ -11,6 +11,7 @@ pub mod audit;
 pub mod groups;
 mod teams;
 pub mod files;
+mod gifs;
 mod drafts;
 mod backup;
 mod bots;
@@ -20,9 +21,11 @@ mod mailtpl;
 mod invites;
 pub mod polls;
 mod publish;
+mod imports;
 mod rcimport;
 pub mod scheduled;
 mod sso;
+pub mod ssosync;
 pub mod oauth;
 pub mod mcp;
 mod webhooks;
@@ -89,8 +92,11 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/admin/backups/{name}", delete(backup::remove))
         .route("/admin/backups/{name}/link", get(backup::link))
         .route("/admin/backups/{name}/restore", post(backup::restore))
+        .route("/admin/wipe", post(backup::wipe))
         .route("/admin/exports", post(backup::export))
         .route("/admin/import/rocketchat", get(rcimport::status).post(rcimport::upload).layer(DefaultBodyLimit::disable()))
+        .route("/admin/import/autres", get(imports::status))
+        .route("/admin/import/{source}", post(imports::upload).layer(DefaultBodyLimit::disable()))
         .route("/downloads/{kind}/{name}", get(backup::download))
         .route("/admin/bots", get(bots::list).post(bots::create))
         .route("/admin/bots/{id}", patch(bots::update))
@@ -103,6 +109,7 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/invites/{token}", get(invites::info))
         .route("/invites/{token}/accept", post(invites::accept))
         .route("/admin/sso/test", post(sso::admin_test))
+        .route("/admin/sso/sync", get(ssosync::admin_get).put(ssosync::admin_save).post(ssosync::admin_run))
         .route("/admin/mail", get(emails::admin_get).put(emails::admin_save))
         .route("/admin/mail/test", post(emails::admin_test))
         .route("/admin/mail/templates", get(mailtpl::list))
@@ -138,6 +145,8 @@ pub fn router(state: AppState) -> Router<AppState> {
         .route("/admin/emojis/{id}", delete(emojis::remove))
         .route("/admin/audit", get(audit::list))
         .route("/roles", get(roles::public_list))
+        .route("/gifs/config", get(gifs::config))
+        .route("/admin/gifs", get(gifs::admin_get).put(gifs::admin_save))
         .route("/calls/config", get(calls::config))
         .route("/admin/calls", get(calls::admin_get).put(calls::admin_save))
         .route("/rooms/{id}/call", post(calls::start))

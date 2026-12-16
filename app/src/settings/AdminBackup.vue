@@ -93,6 +93,19 @@ function upload(e) {
   xhr.send(file);
 }
 
+// Tout effacer : choix de l'étendue, sauvegarde préalable et mot à taper, sur la page même.
+const wipeMode = ref('conversations');
+const wipeBackup = ref(true);
+const wipeConfirm = ref('');
+async function wipe() {
+  await attempt(async () => {
+    await api.post('/admin/wipe', { mode: wipeMode.value, confirm: wipeConfirm.value.trim(), backupFirst: wipeBackup.value });
+    wipeConfirm.value = '';
+    toast(t('Effacement lancé : suivez son avancement en haut de cette page'), 'info');
+  });
+  load();
+}
+
 async function exportData() {
   if (!exportId.value) return;
   await attempt(async () => {
@@ -117,7 +130,7 @@ async function exportData() {
     <span v-if="uploading !== null" class="muted">{{ t('Envoi : {n} %', { n: uploading }) }}</span>
   </div>
   <i18n-t v-if="job" keypath="{nom} : {valeur}" tag="p" scope="global" class="job-status" :class="{ failed: job.error }">
-    <template #nom><strong>{{ { backup: t('Sauvegarde'), restore: t('Restauration'), import: t('Import Rocket.Chat') }[job.kind] ?? job.kind }}</strong></template>
+    <template #nom><strong>{{ { backup: t('Sauvegarde'), restore: t('Restauration'), import: t('Import Rocket.Chat'), wipe: t('Effacement') }[job.kind] ?? job.kind }}</strong></template>
     <template #valeur>{{ job.running ? job.step + '…' : job.error ? t('échec — {erreur}', { erreur: job.error }) : job.step }}</template>
   </i18n-t>
 
@@ -162,6 +175,35 @@ async function exportData() {
   <p class="muted small">
     {{ t("Canal : membres et tous les messages, fils compris. Compte : profil, préférences, salons, messages écrits et réactions. Les fichiers joints sont listés (nom, taille) mais pas inclus. L'export est effacé du serveur au bout d'un jour. Seuls les canaux dont vous êtes membre apparaissent dans la liste.") }}
   </p>
+
+  <h4>{{ t('Tout effacer') }}</h4>
+  <p class="muted small">{{ t("Pour repartir d'un Causerie vide, par exemple avant un import depuis Rocket.Chat, Mattermost ou Matrix. Sans sauvegarde, l'effacement est définitif.") }}</p>
+  <form class="form wipe-form" @submit.prevent="wipe">
+    <fieldset class="consent-choices">
+      <label class="consent-choice">
+        <input v-model="wipeMode" type="radio" value="conversations" />
+        <span><strong>{{ t('Les conversations') }}</strong><br />
+          <span class="muted small">{{ t('Canaux, messages directs, messages et fichiers joints. Les comptes, les équipes et les réglages restent.') }}</span></span>
+      </label>
+      <label class="consent-choice">
+        <input v-model="wipeMode" type="radio" value="comptes" />
+        <span><strong>{{ t('Les conversations et les comptes') }}</strong><br />
+          <span class="muted small">{{ t('En plus : tous les comptes sauf le vôtre, les équipes et les invitations. Les réglages (SSO, emails, apparence) restent.') }}</span></span>
+      </label>
+      <label class="consent-choice">
+        <input v-model="wipeMode" type="radio" value="tout" />
+        <span><strong>{{ t('Absolument tout') }}</strong><br />
+          <span class="muted small">{{ t('Retour à un Causerie neuf : votre compte et tous les réglages disparaissent aussi. Le premier compte créé ensuite devient administrateur.') }}</span></span>
+      </label>
+    </fieldset>
+    <label class="check"><input v-model="wipeBackup" type="checkbox" /> {{ t("Faire d'abord une sauvegarde complète (recommandé)") }}</label>
+    <label>{{ t('Tapez EFFACER pour confirmer') }}
+      <input v-model="wipeConfirm" type="text" autocomplete="off" spellcheck="false" />
+    </label>
+    <div class="form-actions">
+      <button class="btn danger" :disabled="busy || wipeConfirm.trim() !== 'EFFACER'">{{ t('Effacer') }}</button>
+    </div>
+  </form>
 
   <AdminImport />
 </template>

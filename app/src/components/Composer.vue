@@ -11,6 +11,7 @@ import Avatar from './Avatar.vue';
 import Icon from './Icon.vue';
 import { t } from '../i18n.js';
 import EmojiPicker from './EmojiPicker.vue';
+import GifPicker from './GifPicker.vue';
 import RichEditor from './RichEditor.vue';
 import VideoRecorder from './VideoRecorder.vue';
 import { canRecord, openStream, stopStream, record, mediaError, clock } from '../recorder.js';
@@ -155,6 +156,14 @@ async function addFiles(list) {
       files.value = files.value.filter((x) => x.id !== entry.id);
     }
   }
+}
+
+// GIF : un clic l'envoie tel quel (son adresse chez le fournisseur), sans toucher au brouillon.
+const gifOpen = ref(false);
+async function sendGif(gif) {
+  gifOpen.value = false;
+  await attempt(() => sendMessage(props.roomId, { body: gif.url, parentId: props.parentId, keepDraft: true }));
+  input.value?.focus();
 }
 
 let savedQuote = null;
@@ -339,6 +348,7 @@ function onFileChosen(e) {
     <WhenPicker v-if="scheduling" up :title="t('Envoyer plus tard')" @pick="schedule" @close="scheduling = false" />
     <PollModal v-if="polling" :room-id="roomId" :parent-id="parentId" @close="polling = false" />
     <EmojiPicker v-if="emojiOpen" class="composer-emoji" @pick="insertEmoji" @close="emojiOpen = false; input?.focus()" />
+    <GifPicker v-if="gifOpen" class="composer-emoji" @pick="sendGif" @close="gifOpen = false; input?.focus()" />
     <div v-if="quoting" class="quote-bar">
       <Icon name="quote" :size="16" />
       <span><strong>{{ quoting.user?.displayName ?? '?' }}</strong> {{ quoting.body.slice(0, 140) || t('Fichier joint') }}</span>
@@ -362,7 +372,8 @@ function onFileChosen(e) {
       :key-handler="keyHandler" @update:model-value="onEdited" @caret="onCaret" @submit="submit" @arrow-up-empty="editLast"
       @paste-files="addFiles" @blur="onBlur">
       <template #start>
-        <button type="button" class="tool" :title="t('Emoji')" @click="emojiOpen = !emojiOpen"><Icon name="smile" :size="18" /></button>
+        <button type="button" class="tool" :title="t('Emoji')" @click="gifOpen = false; emojiOpen = !emojiOpen"><Icon name="smile" :size="18" /></button>
+        <button v-if="state.gifs.provider" type="button" class="tool gif-tool" :title="t('Envoyer un GIF')" @click="emojiOpen = false; gifOpen = !gifOpen">GIF</button>
         <span class="sep" />
       </template>
       <template #end>

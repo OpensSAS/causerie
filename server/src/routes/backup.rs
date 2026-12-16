@@ -692,6 +692,181 @@ pub async fn restore(State(state): State<AppState>, _admin: AdminUser, Path(name
     Ok((StatusCode::ACCEPTED, Json(json!({ "job": job_json() }))).into_response())
 }
 
+/* Tout effacer ------------------------------------------------------------------ */
+
+/// Tables des conversations : canaux, messages et tout ce qui s'y rattache.
+const CONVERSATION_TABLES: [&str; 18] = [
+    "mentions", "reactions", "attachments", "thread_follows", "saved_messages", "link_previews", "message_edits", "drafts",
+    "scheduled_messages", "reminders", "poll_votes", "poll_options", "polls", "group_rooms", "webhooks", "room_members",
+    "messages", "rooms",
+];
+
+/// Colonnes d'autres tables qui pointent vers `table` (clés étrangères) : (table, colonne, peut être vide).
+async fn references_to(conn: &mut sqlx::MySqlConnection, table: &str) -> AppResult<Vec<(String, String, bool)>> {
+    let rows: Vec<(String, String, String)> = sqlx::query_as(
+        "SELECT CAST(k.TABLE_NAME AS CHAR), CAST(k.COLUMN_NAME AS CHAR), CAST(c.IS_NULLABLE AS CHAR)
+         FROM information_schema.KEY_COLUMN_USAGE k JOIN information_schema.COLUMNS c
+           ON c.TABLE_SCHEMA = k.TABLE_SCHEMA AND c.TABLE_NAME = k.TABLE_NAME AND c.COLUMN_NAME = k.COLUMN_NAME
+         WHERE k.TABLE_SCHEMA = DATABASE() AND k.REFERENCED_TABLE_NAME = ? AND k.TABLE_NAME <> ?",
+    )
+    .bind(table)
+    .bind(table)
+    .fetch_all(&mut *conn)
+    .await?;
+    Ok(rows.into_iter().map(|(t, c, n)| (t, c, n == "YES")).collect())
+}
+
+/// Vide un dossier de DATA_DIR ; `keep` : nom d'un fichier à garder.
+async fn empty_dir(state: &AppState, sub: &str, keep: Option<&str>) {
+    let dir = state.config.data_dir.join(sub);
+    let Ok(mut entries) = tokio::fs::read_dir(&dir).await else { return };
+    while let Ok(Some(entry)) = entries.next_entry().await {
+        if keep.is_some_and(|k| entry.file_name().to_string_lossy() == k) {
+            continue;
+        }
+        let path = entry.path();
+        if entry.file_type().await.is_ok_and(|t| t.is_dir()) {
+            let _ = tokio::fs::remove_dir_all(&path).await;
+        } else {
+            let _ = tokio::fs::remove_file(&path).await;
+        }
+    }
+}
+
+/// Efface les données. `mode` : « conversations » (canaux, messages, fichiers), « comptes » (en plus : tous les
+/// comptes sauf `admin_id`, les équipes et les invitations) ou « tout » (retour à un Causerie neuf, réglages compris).
+async fn wipe_data(state: &AppState, mode: &str, admin_id: i64) -> AppResult<String> {
+    let mut tx = state.db.begin().await?;
+    let schema: HashMap<String, Vec<String>> = tables(&mut tx).await?.into_iter().collect();
+    sqlx::query("SET FOREIGN_KEY_CHECKS = 0").execute(&mut *tx).await?;
+    let mut deleted = 0u64;
+
+    if mode == "tout" {
+        for table in schema.keys() {
+            step(format!("Vidage : {table}"));
+            // Les rôles d'origine sont créés à l'installation : on les garde, tels qu'ils sont.
+            let sql = if table == "roles" { "DELETE FROM `roles` WHERE NOT builtin".to_string() } else { format!("DELETE FROM {}", ident(table)) };
+            deleted += sqlx::query(&sql).execute(&mut *tx).await?.rows_affected();
+        }
+    } else {
+        // Ce qui pointe vers un canal ou un message depuis une autre table : détaché, ou supprimé si la colonne est obligatoire.
+        for parent in ["rooms", "messages"] {
+            for (table, column, nullable) in references_to(&mut tx, parent).await? {
+                if CONVERSATION_TABLES.contains(&table.as_str()) {
+                    continue;
+                }
+                let sql = if nullable {
+                    format!("UPDATE {} SET {} = NULL", ident(&table), ident(&column))
+                } else {
+                    format!("DELETE FROM {}", ident(&table))
+                };
+                sqlx::query(&sql).execute(&mut *tx).await?;
+            }
+        }
+        for table in CONVERSATION_TABLES.iter().filter(|t| schema.contains_key(**t)) {
+            step(format!("Vidage : {table}"));
+            deleted += sqlx::query(&format!("DELETE FROM {}", ident(table))).execute(&mut *tx).await?.rows_affected();
+        }
+        // Les invitations ne font plus entrer dans des canaux disparus ; les équipes oublient leur ancien canal.
+        sqlx::query("UPDATE invites SET room_ids = ''").execute(&mut *tx).await?;
+        if schema.get("user_groups").is_some_and(|c| c.iter().any(|x| x == "legacy_room")) {
+            sqlx::query("UPDATE user_groups SET legacy_room = NULL").execute(&mut *tx).await?;
+        }
+        if mode == "comptes" {
+            step("Suppression des comptes");
+            for (table, column, nullable) in references_to(&mut tx, "users").await? {
+                let sql = if nullable {
+                    format!("UPDATE {t} SET {c} = NULL WHERE {c} <> ?", t = ident(&table), c = ident(&column))
+                } else {
+                    format!("DELETE FROM {t} WHERE {c} <> ?", t = ident(&table), c = ident(&column))
+                };
+                sqlx::query(&sql).bind(admin_id).execute(&mut *tx).await?;
+            }
+            for table in ["invites", "group_members", "user_groups"] {
+                // Les équipes n'ont plus de membres ni de canaux : elles partent avec les comptes.
+                sqlx::query(&format!("DELETE FROM {}", ident(table))).execute(&mut *tx).await?;
+            }
+            deleted += sqlx::query("DELETE FROM users WHERE id <> ?").bind(admin_id).execute(&mut *tx).await?.rows_affected();
+        }
+    }
+    sqlx::query("SET FOREIGN_KEY_CHECKS = 1").execute(&mut *tx).await?;
+    let my_avatar: Option<String> = if mode == "comptes" {
+        sqlx::query_scalar("SELECT avatar FROM users WHERE id = ?").bind(admin_id).fetch_optional(&mut *tx).await?.flatten()
+    } else {
+        None
+    };
+    tx.commit().await?;
+
+    step("Suppression des fichiers");
+    empty_dir(state, "uploads", None).await;
+    empty_dir(state, "previews", None).await;
+    match mode {
+        "comptes" => empty_dir(state, "avatars", my_avatar.as_deref()).await,
+        "tout" => {
+            for sub in ["avatars", "branding", "emojis"] {
+                empty_dir(state, sub, None).await;
+            }
+        }
+        _ => {}
+    }
+    if let Err(e) = super::roles::load(state).await {
+        tracing::warn!("rôles : {}", e.message);
+    }
+    Ok(format!("Effacement terminé ({deleted} enregistrements supprimés)"))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WipeInput {
+    /// conversations | comptes | tout
+    mode: String,
+    #[serde(default)]
+    confirm: String,
+    /// Faire d'abord une sauvegarde complète (recommandé).
+    #[serde(default = "yes")]
+    backup_first: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// POST /api/admin/wipe : efface les conversations, les comptes ou tout. Irréversible sans sauvegarde.
+pub async fn wipe(State(state): State<AppState>, AdminUser(admin): AdminUser, body: Bytes) -> AppResult<Response> {
+    let input: WipeInput = parse(&body)?;
+    if !["conversations", "comptes", "tout"].contains(&input.mode.as_str()) {
+        fail!(bad_request, "Choix inconnu");
+    }
+    if input.confirm != "EFFACER" {
+        fail!(bad_request, "Confirmation manquante : tapez EFFACER");
+    }
+    start_job("wipe")?;
+    tracing::warn!("effacement « {} » demandé par {} (sauvegarde préalable : {})", input.mode, admin.username, input.backup_first);
+    super::audit::log(&state, admin.id, "data.wipe", &input.mode, json!({ "backupFirst": input.backup_first })).await;
+    tokio::spawn(async move {
+        let result: Result<String, String> = async {
+            let mut saved = String::new();
+            if input.backup_first {
+                step("Sauvegarde préalable");
+                saved = format!("{}. ", make_backup(state.clone()).await.map_err(|e| format!("Sauvegarde préalable impossible, rien n'a été effacé : {e}"))?);
+            }
+            let done = wipe_data(&state, &input.mode, admin.id).await.map_err(|e| e.message)?;
+            Ok(format!("{saved}{done}"))
+        }
+        .await;
+        match &result {
+            Ok(summary) => {
+                tracing::warn!("effacement « {} » : {summary}", input.mode);
+                // Chaque page ouverte se recharge : canaux et comptes ont changé sous elle.
+                state.hub.broadcast(&json!({ "type": "server.restored" })).await;
+            }
+            Err(e) => tracing::error!("effacement « {} » : {e}", input.mode),
+        }
+        finish(result);
+    });
+    Ok((StatusCode::ACCEPTED, Json(json!({ "job": job_json() }))).into_response())
+}
+
 /* Export ----------------------------------------------------------------------- */
 
 #[derive(Deserialize)]

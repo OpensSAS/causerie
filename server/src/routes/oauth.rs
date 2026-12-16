@@ -30,7 +30,8 @@ use crate::{
 const CODE_TTL_MS: i64 = 5 * 60 * 1000;
 const ACCESS_TTL_MS: i64 = 60 * 60 * 1000;
 const REFRESH_TTL_MS: i64 = 30 * 24 * 60 * 60 * 1000;
-pub const SCOPES: [&str; 2] = ["read", "write"];
+/// `admin` : réglages du serveur (modèles d'emails), proposé aux seuls administrateurs.
+pub const SCOPES: [&str; 3] = ["read", "write", "admin"];
 
 fn hash(token: &str) -> String {
     hex::encode(Sha256::digest(token.as_bytes()))
@@ -200,16 +201,17 @@ async fn check_request(state: &AppState, p: &AuthorizeParams) -> AppResult<Strin
     Ok(name)
 }
 
-fn requested_scopes(scope: Option<&str>) -> Vec<&'static str> {
+fn requested_scopes(scope: Option<&str>, admin: bool) -> Vec<&'static str> {
     let asked: Vec<&str> = scope.unwrap_or("read write").split_whitespace().collect();
-    let list: Vec<&'static str> = SCOPES.iter().copied().filter(|s| asked.is_empty() || asked.contains(s)).collect();
+    let list: Vec<&'static str> =
+        SCOPES.iter().copied().filter(|s| (asked.is_empty() || asked.contains(s)) && (*s != "admin" || admin)).collect();
     if list.is_empty() { vec!["read"] } else { list }
 }
 
 /// GET /api/oauth/request : ce que la page d'autorisation doit afficher.
-pub async fn request_info(State(state): State<AppState>, _user: AuthUser, Query(p): Query<AuthorizeParams>) -> AppResult<Json<Value>> {
+pub async fn request_info(State(state): State<AppState>, user: AuthUser, Query(p): Query<AuthorizeParams>) -> AppResult<Json<Value>> {
     let name = check_request(&state, &p).await?;
-    Ok(Json(json!({ "clientName": name, "scopes": requested_scopes(p.scope.as_deref()), "redirectHost": reqwest::Url::parse(&p.redirect_uri).ok().and_then(|u| u.host_str().map(str::to_string)) })))
+    Ok(Json(json!({ "clientName": name, "scopes": requested_scopes(p.scope.as_deref(), user.is_admin()), "redirectHost": reqwest::Url::parse(&p.redirect_uri).ok().and_then(|u| u.host_str().map(str::to_string)) })))
 }
 
 fn with_query(base: &str, pairs: &[(&str, &str)]) -> String {
@@ -232,7 +234,7 @@ pub async fn decide(State(state): State<AppState>, user: AuthUser, body: Bytes) 
         pairs.extend(extra);
         return Ok(Json(json!({ "redirect": with_query(&p.redirect_uri, &pairs) })));
     };
-    let allowed = requested_scopes(p.scope.as_deref());
+    let allowed = requested_scopes(p.scope.as_deref(), user.is_admin());
     let mut scopes: Vec<&str> = granted.split_whitespace().filter(|s| allowed.contains(s)).collect();
     if !scopes.contains(&"read") {
         scopes.insert(0, "read"); // écrire sans lire n'a pas de sens

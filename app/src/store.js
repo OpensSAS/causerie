@@ -38,6 +38,7 @@ const initial = () => ({
   ephemeral: {}, // "roomId:parentId" -> réponses de commandes visibles de moi seul
   emojis: [], // emoji personnalisés { id, name, url }
   calls: { enabled: false, baseUrl: '' }, // appels Jitsi
+  gifs: { provider: '', apiKey: '', filter: 'strict' }, // GIF : Giphy ou Klipy
   directory: false, // annuaire affiché à la place de la conversation
   profileCard: null, // { userId, x, y } : fiche profil ouverte
   modalRequest: null, // fenêtre demandée hors de la barre latérale (ex. depuis un message)
@@ -263,6 +264,7 @@ export async function startSession(user) {
     setCustomEmojis(r.emojis);
   }).catch(() => {});
   api.get('/calls/config').then((r) => (state.calls = r)).catch(() => {});
+  api.get('/gifs/config').then((r) => (state.gifs = r)).catch(() => {});
   if (emailNotice.value) {
     toast(emailNotice.value, emailNotice.error ? undefined : 'info');
     emailNotice.value = '';
@@ -343,6 +345,9 @@ function handleEvent(ev) {
     case 'emojis.updated':
       state.emojis = ev.emojis;
       setCustomEmojis(ev.emojis);
+      break;
+    case 'gifs.updated':
+      state.gifs = { provider: ev.provider, apiKey: ev.apiKey, filter: ev.filter };
       break;
     case 'calls.updated':
       state.calls = { enabled: ev.enabled, baseUrl: ev.baseUrl };

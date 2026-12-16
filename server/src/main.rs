@@ -1,3 +1,4 @@
+mod archive;
 mod auth;
 mod bson;
 mod config;
@@ -99,6 +100,7 @@ async fn main() {
             tick.tick().await;
             routes::emails::run_digest(&digester).await;
             routes::account::expire_statuses(&digester).await;
+            routes::ssosync::tick(&digester).await;
         }
     });
 
@@ -155,7 +157,7 @@ fn app(state: AppState) -> Router {
 /// donc un texte malveillant glissé dans un message ne peut pas devenir du code.
 /// (Les fichiers joints ont leur propre politique, plus stricte encore.)
 const CSP: &str = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; \
-img-src 'self' data: blob: https:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self' ws: wss:; \
+img-src 'self' data: blob: https:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self' ws: wss: https://api.giphy.com https://api.klipy.com; \
 frame-src https://www.youtube-nocookie.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
 
 /// Points d'entrée des assistants IA (MCP et OAuth), appelés hors du navigateur de Causerie,

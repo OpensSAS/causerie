@@ -19,6 +19,7 @@ import AdminAudit from './AdminAudit.vue';
 import AdminEmojis from './AdminEmojis.vue';
 import AdminRetention from './AdminRetention.vue';
 import AdminCalls from './AdminCalls.vue';
+import AdminGifs from './AdminGifs.vue';
 
 /** Page de réglages plein écran : menu des sections à gauche, contenu à droite. */
 const props = defineProps({ section: String });
@@ -39,6 +40,7 @@ const ADMIN = [
   { id: 'webhooks', label: t('Webhooks'), icon: 'code', hint: t('Faire écrire d\'autres outils dans un canal.'), component: AdminWebhooks },
   { id: 'bots', label: t('Bots et commandes'), icon: 'bot', hint: t('Comptes de bot et commandes « / ».'), component: AdminBots },
   { id: 'visio', label: t('Appels et visio'), icon: 'video', hint: t('Serveur Jitsi pour les appels audio et vidéo.'), component: AdminCalls },
+  { id: 'gifs', label: t('GIF'), icon: 'smile', hint: t('GIF animés dans les messages, avec Giphy ou Klipy.'), component: AdminGifs },
   { id: 'emoji', label: t('Emoji'), icon: 'smile', hint: t('Emoji personnalisés, utilisables avec :nom:.'), component: AdminEmojis },
   { id: 'sso', label: t('SSO'), icon: 'key', hint: t('Connexion par un fournisseur d\'identité.'), component: AdminSso },
   { id: 'emails', label: t('Emails'), icon: 'mail', hint: t('Envoi des invitations, réinitialisations et rattrapages.'), component: AdminMail },

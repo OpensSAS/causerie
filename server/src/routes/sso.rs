@@ -44,7 +44,7 @@ use crate::{
 const LOGIN_TTL_MS: i64 = 10 * 60 * 1000;
 const CODE_TTL_MS: i64 = 2 * 60 * 1000;
 
-static CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
+pub(super) static CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
     reqwest::Client::builder()
         .timeout(Duration::from_secs(10))
         .user_agent("Causerie-SSO/1.0")
@@ -75,7 +75,7 @@ async fn fetch_discovery(issuer: &str) -> AppResult<Value> {
     Ok(doc)
 }
 
-async fn discovery(cfg: &OidcConfig) -> AppResult<Value> {
+pub(super) async fn discovery(cfg: &OidcConfig) -> AppResult<Value> {
     if let Some((issuer, at, v)) = DISCOVERY.lock().unwrap().as_ref() {
         if issuer == &cfg.issuer && at.elapsed() < Duration::from_secs(3600) {
             return Ok(v.clone());
@@ -353,6 +353,12 @@ async fn finish(state: &AppState, base: &str, code: &str, verifier: &str, nonce:
             None
         }
     };
+    // Plan B de la synchronisation périodique : garder le jeton de renouvellement, s'il y en a un.
+    if let Some(refresh) = tokens["refresh_token"].as_str().filter(|t| !t.is_empty()) {
+        if super::ssosync::keeps_refresh_tokens(state).await {
+            super::ssosync::store_refresh_token(state, user_id, refresh).await;
+        }
+    }
     let one_time = new_token();
     sqlx::query("DELETE FROM oidc_codes WHERE created_at < ?").bind(now_ms() - CODE_TTL_MS).execute(&state.db).await.ok();
     sqlx::query("INSERT INTO oidc_codes (code, user_id, report, created_at) VALUES (?, ?, ?, ?)")
@@ -367,7 +373,7 @@ async fn finish(state: &AppState, base: &str, code: &str, verifier: &str, nonce:
 }
 
 /// Informations du compte lues chez le fournisseur (point « userinfo »), s'il en propose un.
-async fn userinfo(doc: &Value, access_token: &str) -> Option<Value> {
+pub(super) async fn userinfo(doc: &Value, access_token: &str) -> Option<Value> {
     let url = doc["userinfo_endpoint"].as_str()?;
     match CLIENT.get(url).bearer_auth(access_token).send().await.and_then(|r| r.error_for_status()) {
         Ok(r) => r.bytes().await.ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()).filter(Value::is_object),
@@ -379,7 +385,7 @@ async fn userinfo(doc: &Value, access_token: &str) -> Option<Value> {
 }
 
 /// Contenu d'un jeton au format JWT (le jeton d'accès de Keycloak, par exemple) ; `None` s'il est opaque.
-fn jwt_payload(token: &str) -> Option<Value> {
+pub(super) fn jwt_payload(token: &str) -> Option<Value> {
     let payload = token.split('.').nth(1)?;
     let raw = URL_SAFE_NO_PAD.decode(payload.trim_end_matches('=')).ok()?;
     serde_json::from_slice::<Value>(&raw).ok().filter(Value::is_object)

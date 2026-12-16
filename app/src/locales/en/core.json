@@ -1,4 +1,6 @@
 {
+  "En plus : lire et modifier les modèles d'emails du serveur. À n'accorder qu'à un assistant en qui vous avez toute confiance.": "Also: read and edit the server's email templates. Only grant this to an assistant you fully trust.",
+  "administration": "administration",
   "Ce canal est archivé : il reste consultable, mais on ne peut plus y écrire.": "This channel is archived: it can still be read, but no longer written to.",
   "Canal d'annonces : seuls les modérateurs y publient. Vous pouvez répondre dans le fil d'une annonce.": "Announcement channel: only moderators can post here. You can reply in an announcement's thread.",
   "La synchronisation n'a pas abouti : le détail est dans le journal du serveur.": "The synchronisation did not complete: details are in the server log.",

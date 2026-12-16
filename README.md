@@ -24,6 +24,10 @@ Messagerie d'équipe auto-hébergée. Pas de licence payante, pas de fonction br
 - Sauvegarde et restauration en un clic (déménagement entre serveurs), export JSON d'un canal ou d'un compte (RGPD).
 - Emails par SMTP, Microsoft 365 (API Graph) ou Gmail (API Gmail) : invitations, mot de passe oublié, confirmation d'adresse, résumé des mentions et messages directs manqués.
 - Import depuis Rocket.Chat (export mongodump) : comptes avec leurs mots de passe, salons, messages, fils, réactions, fichiers.
+- Import depuis Mattermost (export `mmctl`) et depuis Matrix (export d'un salon par Element).
+- « Tout effacer » (conversations, comptes ou tout), avec sauvegarde préalable, pour repartir d'un Causerie neuf.
+- GIF animés dans les messages (Giphy ou Klipy, au choix de l'administrateur).
+- Synchronisation des équipes avec le SSO sans reconnexion : périodique ou à la demande (Keycloak, Casdoor, ou tout fournisseur par jeton de renouvellement).
 
 | Partie | Technologie | Dossier |
 |---|---|---|
@@ -190,6 +194,35 @@ Administration › Sauvegarde › Importer depuis Rocket.Chat, **sur un Causerie
 3. déposer `rocketchat.tar`. L'import se fait en une seule transaction : en cas d'erreur, rien n'est importé.
 
 Sont repris : comptes (nom, adresse, rôle administrateur, comptes désactivés, bots), mots de passe (Rocket.Chat stocke bcrypt ; Causerie les convertit au format Argon2 à la première connexion), canaux, groupes privés, messages directs, membres avec leurs rôles et leur position de lecture, messages, fils, réactions, épingles, favoris, mentions, et les fichiers joints stockés dans la base (« GridFS », le stockage par défaut). Ne sont pas repris : messages système (« X a rejoint »), livechat, avatars, réglages. Les fichiers stockés ailleurs (disque du serveur, S3) ne sont pas dans l'export : le message porte « (fichier non récupéré : nom) ». Les identifiants et noms de salons incompatibles sont adaptés (accents, espaces) et listés dans le compte rendu. Les comptes sans mot de passe Rocket.Chat (LDAP, connexion externe) en obtiennent un par « Mot de passe oublié » ou par un administrateur.
+
+### Import depuis Mattermost
+
+Administration › Sauvegarde › Importer depuis Mattermost, **sur un Causerie neuf** (aucun message ; « Tout effacer » sert à cela) :
+
+1. sur le serveur Mattermost : `mmctl export create` (sur les anciennes versions, ajouter `--attachments`), puis `mmctl export list` et `mmctl export download <nom>.zip` ;
+2. déposer l'archive `.zip`. Sont repris : comptes, canaux publics et privés avec leurs membres, messages directs et de groupe, messages, fils, réactions, épingles, fichiers joints.
+
+Mattermost n'exporte pas les mots de passe : les comptes créés passent par « Mot de passe oublié » (leur adresse email est reprise), le SSO, ou l'administrateur.
+
+### Import d'un salon Matrix (Element)
+
+Administration › Sauvegarde › Importer un salon Matrix. Dans Element : Informations du salon › Exporter la discussion, format **JSON**, « Depuis le début », « Inclure les pièces jointes ». Déposer le `.zip` obtenu (ou le `.json` seul).
+
+Chaque import crée un canal privé, sur un Causerie neuf ou déjà utilisé. Une personne est reliée au compte Causerie de même identifiant (`@marie:serveur` → `marie`), sinon un compte sans mot de passe est créé. Element nomme les pièces jointes d'après leur nom et leur date : Causerie les retrouve par dossier, début du nom et extension, dans l'ordre des messages.
+
+### Synchronisation des équipes avec le SSO
+
+Administration › SSO › Synchronisation des équipes : fréquence (jamais, 15 min, 1 h, 6 h, 1 jour) et bouton « Synchroniser tout le monde maintenant ». Trois méthodes :
+
+- **Keycloak** : API d'administration avec le compte de service du client. Dans Keycloak, sur le client : activer « Service accounts roles », puis Service account roles › Assign role › client `realm-management` › `view-users` ;
+- **Casdoor** : API `get-user` avec l'identifiant et le secret de l'application, sans réglage ;
+- **tout fournisseur** : jeton de renouvellement gardé à la connexion (ajouter `offline_access` aux portées). Ne couvre que les personnes connectées par le SSO depuis l'activation.
+
+« Automatique » reconnaît Keycloak et Casdoor à l'adresse du fournisseur, et se rabat sur le jeton de renouvellement si l'API refuse l'accès. Le journal du serveur dit pour chaque passe ce qui a changé et pourquoi un compte n'a pas été synchronisé (`LOG_LEVEL=debug` pour les réponses brutes).
+
+### GIF
+
+Administration › GIF : choisir Giphy ou Klipy et coller une clé d'API (créée chez le fournisseur). Leurs conditions imposent que la recherche et l'affichage partent de l'appareil de chacun : Causerie ne relaie ni ne copie les GIF, le fournisseur voit donc l'adresse IP des personnes. Un GIF est envoyé sous la forme de son adresse, affichée comme une image.
 
 ### Sauvegarde, restauration, export
 

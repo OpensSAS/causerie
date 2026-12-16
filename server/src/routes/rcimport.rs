@@ -175,12 +175,12 @@ async fn extract(tar: &FsPath, tmp: &FsPath) -> R<PathBuf> {
 
 /* Nettoyage des noms ------------------------------------------------------------------ */
 
-fn truncate(s: &str, max: usize) -> String {
+pub(super) fn truncate(s: &str, max: usize) -> String {
     s.chars().take(max).collect()
 }
 
 /// Identifiant Causerie : lettres sans accent, chiffres, . _ - (2 à 32 caractères).
-fn clean_username(raw: &str) -> String {
+pub(super) fn clean_username(raw: &str) -> String {
     let mut s: String = raw
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-') { c } else { '_' })
@@ -193,7 +193,7 @@ fn clean_username(raw: &str) -> String {
 }
 
 /// Nom de salon Causerie : minuscules, sans espaces (1 à 40 caractères).
-fn clean_room_name(raw: &str) -> String {
+pub(super) fn clean_room_name(raw: &str) -> String {
     let s: String = raw
         .to_lowercase()
         .split_whitespace()
@@ -211,7 +211,7 @@ fn clean_room_name(raw: &str) -> String {
 }
 
 /// Ajoute -2, -3… tant que le nom est pris (comparaison sans casse).
-fn unique(base: &str, max: usize, taken: &mut HashSet<String>) -> String {
+pub(super) fn unique(base: &str, max: usize, taken: &mut HashSet<String>) -> String {
     let mut name = base.to_string();
     let mut n = 2;
     while taken.contains(&name.to_lowercase()) {
@@ -224,7 +224,7 @@ fn unique(base: &str, max: usize, taken: &mut HashSet<String>) -> String {
 }
 
 /// Réactions : Rocket.Chat les note avec des codes (« :thumbsup: ») ; Causerie, en émojis.
-fn emoji(code: &str) -> Option<String> {
+pub(super) fn emoji(code: &str) -> Option<String> {
     const MAP: &[(&str, &str)] = &[
         ("+1", "👍"), ("thumbsup", "👍"), ("-1", "👎"), ("thumbsdown", "👎"), ("heart", "❤️"), ("joy", "😂"),
         ("smile", "😄"), ("smiley", "😃"), ("grinning", "😀"), ("laughing", "😆"), ("wink", "😉"), ("blush", "😊"),

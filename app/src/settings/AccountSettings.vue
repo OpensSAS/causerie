@@ -395,7 +395,7 @@ const SIZES = [['small', t('Petit')], ['normal', t('Normal')], ['large', t('Gran
       <ul v-if="grants.length" class="grant-list">
         <li v-for="g in grants" :key="g.clientId">
           <span><strong>{{ g.name }}</strong>
-            <span class="muted small"> · {{ g.scope.includes('write') ? t('lecture et écriture') : t('lecture seule') }}
+            <span class="muted small"> · {{ g.scope.includes('write') ? t('lecture et écriture') : t('lecture seule') }}{{ g.scope.includes('admin') ? ' · ' + t('administration') : '' }}
               · {{ t('depuis le {date}', { date: new Date(g.since).toLocaleDateString(dateLocale()) }) }}</span></span>
           <button class="btn small" type="button" @click="revokeGrant(g)">{{ t("Retirer l'accès") }}</button>
         </li>
