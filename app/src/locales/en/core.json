@@ -1,4 +1,10 @@
 {
+  "Partager dans Causerie": "Share to Causerie",
+  "{n} fichier n'a pas pu être lu | {n} fichiers n'ont pas pu être lus": "{n} file could not be read | {n} files could not be read",
+  "Chercher une conversation": "Search for a conversation",
+  "Aucune conversation": "No conversation",
+  "Rien n'est envoyé tout de suite : vous relisez puis vous envoyez.": "Nothing is sent right away: you review it, then you send.",
+  "Le contenu partagé n'a pas pu être lu": "The shared content could not be read",
   "En plus : lire et modifier les modèles d'emails du serveur. À n'accorder qu'à un assistant en qui vous avez toute confiance.": "Also: read and edit the server's email templates. Only grant this to an assistant you fully trust.",
   "administration": "administration",
   "Ce canal est archivé : il reste consultable, mais on ne peut plus y écrire.": "This channel is archived: it can still be read, but no longer written to.",

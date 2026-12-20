@@ -5,6 +5,7 @@ import NewDmModal from './NewDmModal.vue';
 import RoomSettingsModal from './RoomSettingsModal.vue';
 import DiscussionModal from './DiscussionModal.vue';
 import StatusModal from './StatusModal.vue';
+import ShareModal from './ShareModal.vue';
 
 defineProps({ modal: String });
 const emit = defineEmits(['close']);
@@ -15,6 +16,7 @@ const MODALS = {
   roomSettings: RoomSettingsModal,
   discussion: DiscussionModal,
   status: StatusModal,
+  share: ShareModal,
 };
 </script>
 

@@ -122,6 +122,49 @@ mod desktop {
 #[tauri::command]
 fn set_unread(_count: u32) {}
 
+/// Partage reçu d'une autre application (Android). MainActivity copie le texte et les fichiers
+/// dans le dossier de cache « partage » et écrit « partage.json » en dernier ; la page vient
+/// les chercher ici.
+#[cfg(mobile)]
+mod share {
+    use std::path::PathBuf;
+    use tauri::{AppHandle, Manager};
+
+    fn dir(app: &AppHandle) -> Result<PathBuf, String> {
+        app.path().app_cache_dir().map(|d| d.join("partage")).map_err(|e| e.to_string())
+    }
+
+    /// Le partage en attente, s'il y en a un ; il n'est remis qu'une fois.
+    #[tauri::command]
+    pub fn share_take(app: AppHandle) -> Option<serde_json::Value> {
+        let file = dir(&app).ok()?.join("partage.json");
+        let text = std::fs::read_to_string(&file).ok()?;
+        let _ = std::fs::remove_file(&file);
+        let value = serde_json::from_str(&text).ok();
+        log::info!("partage reçu : {}", if value.is_some() { "lu" } else { "illisible" });
+        value
+    }
+
+    /// Contenu d'un fichier partagé, désigné par son nom dans le dossier de partage.
+    #[tauri::command]
+    pub fn share_read(app: AppHandle, name: String) -> Result<tauri::ipc::Response, String> {
+        if name.is_empty() || name.contains(['/', '\\']) || name.starts_with('.') {
+            return Err("nom de fichier refusé".into());
+        }
+        std::fs::read(dir(&app)?.join(&name)).map(tauri::ipc::Response::new).map_err(|e| {
+            log::warn!("partage : lecture de {name} impossible : {e}");
+            e.to_string()
+        })
+    }
+
+    #[tauri::command]
+    pub fn share_clear(app: AppHandle) {
+        if let Ok(d) = dir(&app) {
+            let _ = std::fs::remove_dir_all(d);
+        }
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let mut builder = tauri::Builder::default();
@@ -143,7 +186,7 @@ pub fn run() {
     }
     #[cfg(mobile)]
     {
-        builder = builder.invoke_handler(tauri::generate_handler![set_unread]);
+        builder = builder.invoke_handler(tauri::generate_handler![set_unread, share::share_take, share::share_read, share::share_clear]);
     }
 
     builder

@@ -65,6 +65,14 @@ onMounted(() => {
   if (!props.parentId) input.value?.focus();
 });
 
+// Partage venu d'une autre application : déposé ici, à relire avant d'envoyer.
+watch(() => state.shareFor, (s) => {
+  if (!s || s.roomId !== props.roomId || props.parentId) return;
+  state.shareFor = null;
+  if (s.text) onEdited(value.value.trim() ? `${value.value}\n${s.text}` : s.text);
+  addFiles(s.files);
+}, { immediate: true });
+
 // Texte modifié dans l'éditeur (le Markdown arrive par v-model).
 function onEdited(v) {
   value.value = v;

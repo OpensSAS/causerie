@@ -70,3 +70,27 @@ export async function openExternal(url) {
   const { openUrl } = await import('@tauri-apps/plugin-opener');
   await openUrl(url);
 }
+
+/**
+ * Partage reçu d'une autre application (Android) : { text, files: [File], skipped } ou null.
+ * Les fichiers ont été copiés par l'application dans son cache ; on les relit ici.
+ */
+export async function takeShare() {
+  if (!isApp || !/Android/i.test(navigator.userAgent)) return null;
+  const { invoke } = await import('@tauri-apps/api/core');
+  const share = await invoke('share_take').catch(() => null);
+  if (!share) return null;
+  const files = [];
+  let skipped = share.skipped ?? 0;
+  for (const f of share.files ?? []) {
+    try {
+      const data = await invoke('share_read', { name: f.stored });
+      files.push(new File([data], f.name, { type: f.mime }));
+    } catch (err) {
+      console.warn('Partage : fichier illisible', f.name, err);
+      skipped++;
+    }
+  }
+  invoke('share_clear').catch(() => {});
+  return { text: share.text ?? '', files, skipped };
+}

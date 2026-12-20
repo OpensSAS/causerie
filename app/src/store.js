@@ -1,7 +1,7 @@
 import { reactive } from 'vue';
 import { api, connectRealtime, setToken, isApp, serverUrl } from './api.js';
 import { loadBranding, applyBranding } from './branding.js';
-import { showNotification, openExternal } from './native.js';
+import { showNotification, openExternal, takeShare } from './native.js';
 import { setCustomEmojis } from './custom-emoji.js';
 import { setMyTeams } from './markdown.js';
 import { t } from './i18n.js';
@@ -43,6 +43,8 @@ const initial = () => ({
   profileCard: null, // { userId, x, y } : fiche profil ouverte
   modalRequest: null, // fenêtre demandée hors de la barre latérale (ex. depuis un message)
   modalData: null, // contexte de cette fenêtre
+  share: null, // partage reçu d'une autre application, en attente d'une conversation : { text, files, skipped }
+  shareFor: null, // le même, une fois la conversation choisie : { roomId, text, files }
 });
 
 export const state = reactive(initial());
@@ -777,6 +779,30 @@ const onAttention = () => {
 };
 window.addEventListener('focus', onAttention);
 document.addEventListener('visibilitychange', onAttention);
+
+// Partage reçu d'une autre application (Android) : l'application nous prévient quand il est
+// prêt ; on regarde aussi au démarrage et à chaque retour au premier plan.
+let checkingShare = false;
+export async function checkShare() {
+  if (checkingShare) return;
+  checkingShare = true;
+  try {
+    const share = await takeShare();
+    if (!share) return;
+    if (!share.text && !share.files.length) {
+      toast(t("Le contenu partagé n'a pas pu être lu"));
+      return;
+    }
+    state.share = share;
+    state.shareFor = null;
+    requestModal('share');
+  } finally {
+    checkingShare = false;
+  }
+}
+window.addEventListener('causerie:partage', checkShare);
+document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && checkShare());
+checkShare();
 
 export async function markUnreadFrom(message) {
   const roomId = message.roomId;

@@ -36,7 +36,11 @@ function onModal(name) {
   if (name === 'profile') openSettings('profil');
   else if (name === 'admin') openSettings('comptes');
   else if (name.startsWith('settings:')) openSettings(name.slice(9));
-  else modal.value = name;
+  else {
+    // Partage reçu pendant qu'on est dans les réglages : on revient aux conversations.
+    if (name === 'share' && settings.value !== null) closeSettings();
+    modal.value = name;
+  }
 }
 // Autorisation d'un assistant IA (OAuth) : page à part, après connexion.
 // Fenêtres demandées depuis le magasin (un message, un profil…).
