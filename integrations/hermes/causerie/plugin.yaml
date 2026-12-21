@@ -1,0 +1,44 @@
+name: causerie-platform
+label: Causerie
+kind: platform
+version: 1.0.0
+description: >
+  Causerie team chat adapter for Hermes Agent. Connects with a Causerie bot
+  token: listens on the real-time WebSocket and answers through the REST API.
+  Direct messages, channels (on @mention), threads, typing indicator, message
+  editing and file attachments. No SDK, only aiohttp.
+author: Opens
+requires_env:
+  - name: CAUSERIE_URL
+    description: "Causerie server URL (e.g. https://chat.example.com)"
+    prompt: "Causerie server URL"
+    password: false
+  - name: CAUSERIE_TOKEN
+    description: "Bot token (cbot_...), created in Administration > Bots et commandes"
+    prompt: "Causerie bot token"
+    password: true
+optional_env:
+  - name: CAUSERIE_ALLOWED_USERS
+    description: "Comma-separated Causerie usernames allowed to talk to Hermes"
+    prompt: "Allowed usernames (comma-separated)"
+    password: false
+  - name: CAUSERIE_ALLOW_ALL_USERS
+    description: "Allow every Causerie user to talk to Hermes (true/false)"
+    prompt: "Allow all users? (true/false)"
+    password: false
+  - name: CAUSERIE_REQUIRE_MENTION
+    description: "In channels, answer only when the bot is @mentioned (true/false, default: true)"
+    prompt: "Require @mention in channels? (true/false)"
+    password: false
+  - name: CAUSERIE_FREE_RESPONSE_CHANNELS
+    description: "Comma-separated room numbers where the bot answers without a mention"
+    prompt: "Free-response room numbers (comma-separated)"
+    password: false
+  - name: CAUSERIE_REPLY_MODE
+    description: "thread (default: answer in a thread under the message) or channel"
+    prompt: "Reply mode (thread/channel)"
+    password: false
+  - name: CAUSERIE_HOME_CHANNEL
+    description: "Room number that receives cron / notification deliveries"
+    prompt: "Home room number (or empty)"
+    password: false
