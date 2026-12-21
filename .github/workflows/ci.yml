@@ -151,10 +151,11 @@ jobs:
         run: |
           # Les journaux complets demandent d'être connecté à GitHub : les lignes d'erreur sont
           # recopiées en annotations, visibles sans connexion.
-          grep -aiE "error|failed|denied|not found|exception|what went wrong" -A2 "$RUNNER_TEMP/android-build.log" | tail -25 | while IFS= read -r line; do
+          sed 's/\x1b\[[0-9;]*m//g' "$RUNNER_TEMP/android-build.log" > "$RUNNER_TEMP/android-build.txt"
+          grep -aE '^(error|Error|FAILURE|Caused by)|error\[E|error:|What went wrong|linker|not found|No such file' -A6 "$RUNNER_TEMP/android-build.txt" | head -60 | while IFS= read -r line; do
             echo "::error::${line}"
           done
-          echo "::error::Dernières lignes : $(tail -5 "$RUNNER_TEMP/android-build.log" | tr '\n' ' ' | cut -c1-600)"
+          echo "::error::Dernières lignes : $(tail -5 "$RUNNER_TEMP/android-build.txt" | tr '\n' ' ' | cut -c1-600)"
       - name: Empreinte de la signature
         if: env.ANDROID_KEYSTORE_B64 != ''
         run: |
