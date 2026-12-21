@@ -262,3 +262,18 @@ Pour `tauri dev`, ajoutez `ALLOWED_ORIGINS=http://localhost:5173` dans `server/.
 - **iOS** : nécessite un Mac avec Xcode et un compte Apple Developer. Notifications push via APNs.
 
 Le serveur enverra les notifications push directement à Apple et Google, sans passerelle tierce.
+
+## Licence
+
+Causerie est un logiciel libre, © 2026 Opens SAS, distribué sous la licence
+[GNU Affero General Public License, version 3](LICENSE) (AGPL-3.0).
+
+En clair :
+
+- vous pouvez l'utiliser, l'héberger, le modifier et le redistribuer librement, y compris dans un cadre professionnel ;
+- vous devez conserver la mention de l'auteur et de la licence ;
+- si vous le modifiez et que vous le distribuez, ou que vous le faites utiliser par d'autres à travers un réseau,
+  vous devez publier votre version modifiée sous la même licence.
+
+Ce résumé n'a pas de valeur juridique : seul le texte du fichier [LICENSE](LICENSE) fait foi. Les bibliothèques
+utilisées par Causerie gardent leur propre licence.
