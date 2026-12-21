@@ -1024,7 +1024,8 @@ video.attachment-media { max-height: 320px; background: #000; }
 .author-status { margin-left: 2px; font-size: var(--fs-md); }
 
 /* Noms et avatars cliquables (fiche profil) */
-.avatar-btn { padding: 0; border: 0; background: none; border-radius: 50%; cursor: pointer; line-height: 0; }
+/* align-self : sans lui, le bouton prend toute la hauteur du message et centre l'avatar dedans. */
+.avatar-btn { align-self: flex-start; padding: 0; border: 0; background: none; border-radius: 50%; cursor: pointer; line-height: 0; }
 .avatar-btn:disabled { cursor: default; }
 .author-name { padding: 0; border: 0; background: none; font: inherit; font-weight: 700; color: var(--author, var(--fg)); cursor: pointer; }
 :root[data-theme='dark'] .author-name { color: var(--author-dark, var(--fg)); }
