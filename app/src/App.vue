@@ -10,6 +10,8 @@ import { wide } from './viewport.js';
 import Sidebar from './components/Sidebar.vue';
 import RoomView from './components/RoomView.vue';
 import SidePanel from './components/SidePanel.vue';
+import ColResizer from './components/ColResizer.vue';
+import { columns } from './columns.js';
 import Modals from './modals/Modals.vue';
 import SettingsView from './settings/SettingsView.vue';
 import ProfileCard from './components/ProfileCard.vue';
@@ -70,12 +72,15 @@ watchEffect(() => {
     <OAuthAuthorize v-if="state.me && authorizing" />
     <template v-else-if="state.me">
       <!-- Les conversations restent affichées sous la page des réglages : on y revient là où on les avait laissées. -->
-      <div class="app" :inert="settings !== null" :class="{ 'with-panel': state.panel, 'nav-open': navOpen, 'has-topbar': wide }">
+      <div class="app" :inert="settings !== null" :class="{ 'with-panel': state.panel, 'nav-open': navOpen, 'has-topbar': wide }"
+        :style="{ '--side-w': columns.left + 'px', '--panel-w': columns.right + 'px' }">
         <TopBar v-if="wide" @modal="onModal" />
         <Sidebar @modal="onModal" @navigate="navOpen = false" />
         <div class="nav-scrim" @click="navOpen = false" />
         <RoomView @modal="onModal" @menu="navOpen = true" />
         <SidePanel @modal="onModal" />
+        <ColResizer side="left" />
+        <ColResizer v-if="state.panel" side="right" />
         <Modals :modal="modal" @close="modal = null" />
         <ProfileCard v-if="state.profileCard" :key="state.profileCard.userId" />
       </div>

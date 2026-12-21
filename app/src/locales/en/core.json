@@ -50,5 +50,8 @@
   "Symboles": "Symbols",
   "Rechercher (Ctrl+K)": "Search (Ctrl+K)",
   "Rechercher « {texte} » dans {lieu}": "Search “{texte}” in {lieu}",
-  "Rechercher « {texte} » dans tous les messages": "Search “{texte}” in all messages"
+  "Rechercher « {texte} » dans tous les messages": "Search “{texte}” in all messages",
+  "Largeur du menu": "Menu width",
+  "Largeur du panneau": "Panel width",
+  "Glisser pour ajuster la largeur, double-clic pour la rétablir": "Drag to adjust the width, double-click to reset it"
 }
