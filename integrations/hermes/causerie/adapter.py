@@ -501,12 +501,12 @@ class CauserieAdapter(BasePlatformAdapter):
         return await self._post(str(chat_id), (caption or "")[:MAX_MESSAGE_LENGTH], reply_to, metadata, [file_id])
 
     async def send_image_file(self, chat_id: str, image_path: str, caption: Optional[str] = None,
-                              reply_to: Optional[str] = None, metadata: _Metadata = None) -> SendResult:
+                              reply_to: Optional[str] = None, metadata: _Metadata = None, **kwargs: Any) -> SendResult:
         return await self._send_file(chat_id, image_path, caption, reply_to, metadata)
 
     async def send_document(self, chat_id: str, file_path: str, caption: Optional[str] = None,
                             file_name: Optional[str] = None, reply_to: Optional[str] = None,
-                            metadata: _Metadata = None) -> SendResult:
+                            metadata: _Metadata = None, **kwargs: Any) -> SendResult:
         return await self._send_file(chat_id, file_path, caption, reply_to, metadata, file_name)
 
     async def send_voice(self, chat_id: str, audio_path: str, caption: Optional[str] = None,
@@ -514,7 +514,7 @@ class CauserieAdapter(BasePlatformAdapter):
         return await self._send_file(chat_id, audio_path, caption, reply_to, metadata)
 
     async def send_video(self, chat_id: str, video_path: str, caption: Optional[str] = None,
-                         reply_to: Optional[str] = None, metadata: _Metadata = None) -> SendResult:
+                         reply_to: Optional[str] = None, metadata: _Metadata = None, **kwargs: Any) -> SendResult:
         return await self._send_file(chat_id, video_path, caption, reply_to, metadata)
 
     async def send_image(self, chat_id: str, image_url: str, caption: Optional[str] = None,
