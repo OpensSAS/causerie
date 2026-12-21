@@ -7,3 +7,4 @@
 node_modules/
 /build/
 /server/comptes-de-test.md
+__pycache__/
