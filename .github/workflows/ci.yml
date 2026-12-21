@@ -29,8 +29,8 @@ jobs:
       run:
         working-directory: app
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
@@ -53,7 +53,7 @@ jobs:
       run:
         working-directory: server
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
@@ -75,8 +75,8 @@ jobs:
       run:
         working-directory: app
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
@@ -110,13 +110,13 @@ jobs:
       ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
       ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: app/package-lock.json
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 21
@@ -143,8 +143,18 @@ jobs:
         run: echo "::warning::Secrets de signature absents, l'APK ne sera pas signé et ne s'installera pas par-dessus la version existante."
       - name: Construction
         run: |
+          set -o pipefail
           export NDK_HOME="$ANDROID_NDK_LATEST_HOME"
-          npx tauri android build --apk
+          npx tauri android build --apk 2>&1 | tee "$RUNNER_TEMP/android-build.log"
+      - name: Cause de l'échec
+        if: failure()
+        run: |
+          # Les journaux complets demandent d'être connecté à GitHub : les lignes d'erreur sont
+          # recopiées en annotations, visibles sans connexion.
+          grep -aiE "error|failed|denied|not found|exception|what went wrong" -A2 "$RUNNER_TEMP/android-build.log" | tail -25 | while IFS= read -r line; do
+            echo "::error::${line}"
+          done
+          echo "::error::Dernières lignes : $(tail -5 "$RUNNER_TEMP/android-build.log" | tr '\n' ' ' | cut -c1-600)"
       - name: Empreinte de la signature
         if: env.ANDROID_KEYSTORE_B64 != ''
         run: |
