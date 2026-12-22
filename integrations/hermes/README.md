@@ -45,8 +45,25 @@ Hermes n'entend que les salons dont son compte bot est membre.
 | `CAUSERIE_FREE_RESPONSE_CHANNELS` | Numéros des canaux où il répond sans mention, séparés par des virgules. |
 | `CAUSERIE_REPLY_MODE` | `thread` (par défaut) ou `channel` pour répondre directement dans le canal. |
 | `CAUSERIE_HOME_CHANNEL` | Numéro du canal qui reçoit les tâches planifiées. |
+| `CAUSERIE_HISTORY_LIMIT` | Dans un canal, nombre de messages récents joints à la demande pour donner le contexte. 30 par défaut, 100 au plus, `0` pour ne rien joindre. |
 
 Le numéro d'un canal est celui qui figure dans son adresse dans Causerie.
+
+## Ce que Hermes voit d'un canal
+
+Hermes ne reçoit que les messages qui lui sont adressés. Pour qu'il puisse répondre à « résume la
+discussion », le connecteur joint à chaque demande faite dans un canal les messages récents qu'il
+n'a pas encore vus :
+
+- demande dans le canal : les derniers messages du canal (hors fils) ;
+- demande dans un fil : les messages du fil.
+
+Ce qui lui a déjà été transmis dans la même conversation n'est pas répété. Les messages longs sont
+raccourcis (600 caractères) et l'ensemble est limité à 8 000 caractères. Rien n'est joint en message
+direct, où Hermes voit déjà tout, ni devant une commande (`/new`, `/help`…).
+
+À savoir : dès que le bot est membre d'un canal, tout ce qui s'y écrit peut ainsi être envoyé au
+modèle de langage utilisé par Hermes. Mettez `CAUSERIE_HISTORY_LIMIT=0` si ce n'est pas souhaité.
 
 ## Sécurité
 
@@ -65,6 +82,7 @@ Le connecteur écrit dans le journal de la passerelle de Hermes, préfixe `Cause
 
 ## État des essais
 
-Le connecteur a été essayé contre un serveur Causerie réel, avec une doublure de Hermes (29
-vérifications : mentions, fils, messages directs, fichiers, coupures, jeton refusé). Il n'a pas
-encore tourné dans un vrai Hermes.
+Le connecteur a été essayé contre un serveur Causerie réel, avec une doublure de Hermes (une
+cinquantaine de vérifications : mentions, fils, messages directs, fichiers, coupures, jeton refusé,
+contexte joint). Il tourne aussi dans un vrai Hermes (version 1.0.6), où les échanges en message
+direct ont été vérifiés.

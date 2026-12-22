@@ -17,6 +17,8 @@ Réglages, par variables d'environnement ou ``platforms.causerie.extra`` dans co
 - ``CAUSERIE_REPLY_MODE`` / ``reply_mode`` : ``thread`` (par défaut, la réponse part dans un fil
   sous le message) ou ``channel`` (la réponse part dans le canal)
 - ``CAUSERIE_HOME_CHANNEL`` : numéro du canal qui reçoit les tâches planifiées
+- ``CAUSERIE_HISTORY_LIMIT`` / ``history_limit`` : dans un canal, nombre de messages récents joints
+  à la demande pour donner le contexte (30 par défaut, 0 pour ne rien joindre)
 
 L'identité transmise à Hermes est l'identifiant de connexion (``alice``), qu'une personne ne
 peut pas changer elle-même dans Causerie.
@@ -30,6 +32,7 @@ import logging
 import mimetypes
 import random
 import re
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -47,6 +50,9 @@ MAX_DOWNLOAD_BYTES = 25 * 1024 * 1024
 RECONNECT_BASE_DELAY, RECONNECT_MAX_DELAY, RECONNECT_JITTER = 2.0, 60.0, 0.2
 SEEN_MAX = 2000  # messages récents mémorisés (doublons, racine des fils)
 CLOSE_SESSION_ENDED = 4001  # code de fermeture de Causerie : jeton refusé ou session terminée
+HISTORY_DEFAULT, HISTORY_MAX = 30, 100  # messages de contexte joints à une demande faite dans un canal
+HISTORY_BODY_MAX, HISTORY_TOTAL_MAX = 600, 8000  # caractères : par message, et pour tout le contexte
+POINTERS_MAX = 500  # conversations dont on retient le dernier message déjà transmis
 _TRUTHY_OFF = {"false", "0", "no", "non"}
 
 _Metadata = Optional[Dict[str, Any]]
@@ -115,6 +121,13 @@ class CauserieAdapter(BasePlatformAdapter):
         self._bot_username = ""
         self._rooms: Dict[str, Dict[str, Any]] = {}  # numéro de salon -> {"type", "name"}
         self._seen: Dict[str, Optional[str]] = {}  # message -> racine de son fil (None : hors fil)
+        try:
+            limit = int(str(extra_or_secret(extra, "history_limit", "CAUSERIE_HISTORY_LIMIT", HISTORY_DEFAULT)).strip())
+        except ValueError:
+            logger.warning("Causerie: CAUSERIE_HISTORY_LIMIT is not a number, using %d", HISTORY_DEFAULT)
+            limit = HISTORY_DEFAULT
+        self._history_limit = max(0, min(limit, HISTORY_MAX))
+        self._delivered: Dict[str, int] = {}  # conversation (fil ou salon) -> dernier message transmis à Hermes
 
     # --- API REST ---
 
@@ -332,6 +345,11 @@ class CauserieAdapter(BasePlatformAdapter):
         if not text and not media_urls:
             logger.debug("Causerie: message %s has no text and no usable attachment, ignored", msg_id)
             return
+        if chat_type != "dm" and msg_type != MessageType.COMMAND:
+            context = await self._history(room_id, room["name"], parent, thread_id, int(msg_id))
+            if context:
+                text = f"{context}\n\n{text}" if text else context
+        self._mark_delivered(thread_id or room_id, int(msg_id))
         logger.debug("Causerie: message %s from @%s in room %s (%s)", msg_id, username, room_id, chat_type)
         await self.handle_message(MessageEvent(
             text=text, message_type=msg_type, source=source, raw_message=msg, message_id=msg_id,
@@ -347,6 +365,74 @@ class CauserieAdapter(BasePlatformAdapter):
         if mentioned and self._bot_username:
             text = re.sub(rf"(?<![\w@])@{re.escape(self._bot_username)}(?![\w.-])", "", text, flags=re.IGNORECASE)
         return text
+
+    def _mark_delivered(self, key: str, msg_id: int) -> None:
+        self._delivered.pop(key, None)
+        self._delivered[key] = msg_id
+        while len(self._delivered) > POINTERS_MAX:
+            self._delivered.pop(next(iter(self._delivered)))
+
+    async def _history(self, room_id: str, room_name: str, parent: Optional[str], thread_id: Optional[str],
+                       msg_id: int) -> str:
+        """Messages récents que Hermes n'a pas encore vus, mis en forme pour précéder la demande.
+
+        Hermes ne reçoit que les messages qui lui sont adressés : sans cela, il ignore ce qui s'est
+        dit dans le canal. Dans un fil, on joint le fil ; sinon, les derniers messages du canal.
+        Ce qui lui a déjà été transmis dans la même conversation n'est pas répété.
+        """
+        if not self._history_limit:
+            return ""
+        if parent:
+            status, data = await self._api("GET", f"/messages/{parent}/thread")
+            rows = ([data.get("root")] + list(data.get("replies") or [])) if status == 200 and isinstance(data, dict) else None
+            where = f"the thread of #{room_name}"
+        else:
+            status, data = await self._api("GET", f"/rooms/{room_id}/messages?before={msg_id}&limit={self._history_limit}")
+            rows = data.get("messages") if status == 200 and isinstance(data, dict) else None
+            where = f"#{room_name}"
+        if rows is None:
+            logger.warning("Causerie: could not read recent messages of room %s (%s), request sent without context",
+                           room_id, self._error_text(status, data))
+            return ""
+        already = self._delivered.get(thread_id or room_id)
+        lines: List[str] = []
+        for row in rows:
+            if not isinstance(row, dict) or not isinstance(row.get("id"), int) or row["id"] >= msg_id:
+                continue
+            author = row.get("user") or {}
+            if author.get("id") is None:
+                continue  # message système
+            if already is not None and (row["id"] <= already or author.get("id") == self._bot_id):
+                continue  # déjà dans la conversation de Hermes
+            body = (row.get("body") or "").strip()
+            names = [a.get("name") for a in (row.get("attachments") or []) if isinstance(a, dict) and a.get("name")]
+            if names:
+                body = (body + " " if body else "") + "[files: " + ", ".join(names) + "]"
+            if not body:
+                continue
+            if len(body) > HISTORY_BODY_MAX:
+                body = body[:HISTORY_BODY_MAX].rstrip() + " […]"
+            who = "you" if author.get("id") == self._bot_id else (author.get("displayName") or author.get("username") or "?")
+            when = self._when(row.get("createdAt"))
+            lines.append(f"[{when}] {who}: {body}" if when else f"{who}: {body}")
+        lines = lines[-self._history_limit:]
+        while len(lines) > 1 and sum(len(line) + 1 for line in lines) > HISTORY_TOTAL_MAX:
+            lines.pop(0)
+        if not lines:
+            return ""
+        logger.debug("Causerie: %d context message(s) attached from %s", len(lines), where)
+        return (f"[Recent messages in {where}, oldest first. Context only: answer the request that follows.]\n"
+                + "\n".join(lines) + "\n[End of recent messages]")
+
+    @staticmethod
+    def _when(created_at: Any) -> str:
+        """Date lisible d'un message (Causerie donne des millisecondes depuis 1970)."""
+        if isinstance(created_at, (int, float)) and created_at > 0:
+            try:
+                return datetime.fromtimestamp(created_at / 1000, tz=timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+            except (OverflowError, OSError, ValueError):
+                return ""
+        return str(created_at or "")[:16].replace("T", " ")
 
     def _remember_message(self, msg_id: str, parent: Optional[str]) -> None:
         self._seen[msg_id] = parent
@@ -560,7 +646,8 @@ def _env_enablement() -> Optional[dict]:
         (("CAUSERIE_URL", "url", lambda v: v.strip().rstrip("/")), ("CAUSERIE_TOKEN", "token", None),
          ("CAUSERIE_REQUIRE_MENTION", "require_mention", None),
          ("CAUSERIE_FREE_RESPONSE_CHANNELS", "free_response_channels", None),
-         ("CAUSERIE_REPLY_MODE", "reply_mode", None)),
+         ("CAUSERIE_REPLY_MODE", "reply_mode", None),
+         ("CAUSERIE_HISTORY_LIMIT", "history_limit", None)),
         home_env="CAUSERIE_HOME_CHANNEL")
 
 
